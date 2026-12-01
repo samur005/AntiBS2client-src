@@ -995,11 +995,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return olcrtcPing(s, st, timeoutMs, classic = true)
         }
         val route = net.antibs.client.data.PingRoute.method(a.pingType, s.xray?.protocol, s.xray?.network, s.xray?.alpn)
-        return when (route) {
+        val result = when (route) {
             "tcp" -> tcpPing(s, timeoutMs)
             "icmp" -> icmpPing(s, timeoutMs)
             else -> urlTest(s, st, a, timeoutMs, bulk) ?: tcpPing(s, timeoutMs)
         }
+        // UDP protocols (AWG, WireGuard, Hysteria…): ICMP often fails on Android → fall back to TCP connect on the endpoint
+        if (result < 0 && route == "icmp" && net.antibs.client.data.PingRoute.isUdp(s.xray?.protocol, s.xray?.network, s.xray?.alpn)) {
+            return tcpPing(s, timeoutMs)
+        }
+        return result
     }
 
     private val olcPingGate = kotlinx.coroutines.sync.Semaphore(2)
