@@ -809,7 +809,7 @@ object LinkParser {
             val epHost = ep.substringBeforeLast(':').removePrefix("[").removeSuffix("]").ifEmpty { host }
             val epPort = ep.substringAfterLast(':').toIntOrNull() ?: inner.s("port")?.toIntOrNull() ?: 0
             val proto = if (awg.isNotEmpty() || kind.contains("awg")) "amneziawg" else "wireguard"
-            val name = frag.ifEmpty { listOfNotNull(root.s("description")?.ifBlank { null }, host.ifBlank { null }).joinToString(" · ").ifEmpty { "AmneziaWG" } }
+            val name = frag.ifEmpty { root.s("description")?.ifBlank { null } ?: host.ifBlank { null } ?: "AmneziaWG" }
             return XrayProfile(
                 remarks = name, protocol = proto, server = epHost, port = epPort,
                 secretKey = wg.privateKey, publicKey = wg.publicKey, preSharedKey = wg.preSharedKey?.ifEmpty { null },
