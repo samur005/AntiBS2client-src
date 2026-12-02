@@ -3,7 +3,7 @@ package net.antibs.client.engine
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 1.0.53: connect timeout (10 s). Started when a connect attempt begins; exactly one of
+ * 1.0.53: connect timeout (30 s). Started when a connect attempt begins; exactly one of
  * [established] (the attempt finished in time) / timeout / [cancel] wins. On timeout [onTimeout] runs once on the
  * watchdog thread; the caller stops the started cores and reports [MESSAGE]. A late «connected» after the timeout
  * gets `false` from [established] and must be torn down instead of being reported.
@@ -30,7 +30,7 @@ class ConnectWatchdog(private val timeoutMs: Long = TIMEOUT_MS, private val onTi
     fun cancel() { if (state.compareAndSet(PENDING, CANCELLED)) thread?.interrupt() }
 
     companion object {
-        const val TIMEOUT_MS = 10_000L
+        const val TIMEOUT_MS = 30_000L
         const val MESSAGE = "Ошибка подключения"
         private const val PENDING = 0
         private const val DONE = 1
