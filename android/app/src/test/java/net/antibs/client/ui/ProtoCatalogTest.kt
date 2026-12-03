@@ -9,6 +9,8 @@ class ProtoCatalogTest {
     private val offered = listOf("vless", "vmess", "trojan", "shadowsocks", "hysteria", "hysteria1", "tuic", "wireguard",
         "anytls", "shadowtls", "socks", "http", "https", "http3", "ssh", "snell", "naive", "mieru", "socks4", "ssr", "trusttunnel",
         "shadowquic", "chain", "balancer", "custom",
+        // 2.3.8: mihomo MASQUE
+        "masque",
         // 1.0.26: supported by import/engines, now creatable by hand too
         "amneziawg", "qwdtt", "amneziakey",
         // 1.0.41

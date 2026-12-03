@@ -506,6 +506,7 @@ private fun ManualFormDialog(
     var kcpDown by remember { mutableStateOf("20") }
     var kcpCongest by remember { mutableStateOf(false) }
     var kcpHeader by remember { mutableStateOf("none") }
+    var masqueMode by remember { mutableStateOf("h3") }
     val formErrors: List<String> = when (protocol) {
         "amneziawg" -> net.antibs.client.data.ManualForms.amneziaWgErrors(server, port, secretKey, pbk, psk, localAddress, mtu, awg.toMap())
         "qwdtt" -> net.antibs.client.data.ManualForms.qwdttErrors(qPeer, qWorkers, qPort, password)
@@ -516,6 +517,7 @@ private fun ManualFormDialog(
             if (psk.isNotBlank() && !net.antibs.client.data.ManualForms.isWgKey(psk)) add("PSK")
             if (reserved.isNotBlank() && reserved.split(',').map { it.trim().toIntOrNull() }.let { r -> r.size != 3 || r.any { it == null || it !in 0..255 } }) add("reserved (три числа 0–255)")
         }
+        "masque" -> net.antibs.client.data.Masque.errors(server, port, secretKey, pbk, localAddress, masqueMode, mtu)
         "shadowtls" -> buildList {
             val v = stlsVer.toIntOrNull() ?: 3
             if (v !in 1..3) add("версия ShadowTLS (1–3)")
@@ -607,6 +609,17 @@ private fun ManualFormDialog(
                             "socks", "http", "https", "http3", "mieru", "trusttunnel", "shadowquic" -> {
                                 OutlinedTextField(username, { username = it }, label = { Text(if (protocol == "mieru") "Имя пользователя" else "Логин") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            }
+                            "masque" -> {
+                                Text("MASQUE (CONNECT-IP): ключи — base64 DER, как в конфиге WARP / mihomo.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(secretKey, { secretKey = it.trim() }, label = { Text("Приватный ключ ECDSA (private-key)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(pbk, { pbk = it.trim() }, label = { Text("Публичный ключ сервера (public-key)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(localAddress, { localAddress = it }, label = { Text("Адрес туннеля IPv4, IPv6 (через запятую)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Text("Транспорт", fontSize = 13.sp)
+                                OptionRow(listOf("h3" to "HTTP/3", "h2" to "HTTP/2", "h3-l4proxy" to "HTTP/3 L4 (без UDP)"), masqueMode) { masqueMode = it }
+                                OutlinedTextField(sni, { sni = it }, label = { Text("SNI (пусто — по умолчанию WARP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(mtu, { mtu = it.filter(Char::isDigit) }, label = { Text("MTU (1280–1500, необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                CheckLine("Не проверять сертификат", insecure) { insecure = it }
                             }
                             "wireguard", "amneziawg" -> {
                                 OutlinedTextField(secretKey, { secretKey = it.trim() }, label = { Text("Приватный ключ (PrivateKey)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -785,6 +798,8 @@ private fun ManualFormDialog(
                 }
                 val profile = when (protocol) {
                     "amneziawg" -> net.antibs.client.data.ManualForms.amneziaWg(remarks, server, portNum, secretKey, pbk, psk, localAddress, mtu, awg.toMap())
+                    "masque" -> net.antibs.client.data.Masque.profile(name, server, portNum, secretKey, pbk, localAddress, masqueMode,
+                        sni.ifBlank { null }, mtu.toIntOrNull(), insecure)
                     "custom" -> XrayProfile(name, "custom", "", 0, customJson = json, unsupportedReason = if (json.isBlank()) "Пустой JSON" else null)
                     "chain" -> XrayProfile(name, "chain", "", 0, chainIds = chainIds,
                         unsupportedReason = if (chainIds.isEmpty()) "Выберите серверы" else null)

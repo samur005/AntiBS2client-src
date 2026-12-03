@@ -39,7 +39,7 @@ object ProtocolSupport {
      * Protocols dialed by libmhx.so (native/mihomo-lite): mihomo 1.19.34 outbounds (ShadowsocksR, Snell v1–v3 + v6,
      * TrustTunnel, ShadowQUIC) and an HTTP/3 CONNECT client (quic-go http3, as in Exclave).
      */
-    val MIHOMO_WORKING = setOf("ssr", "trusttunnel", "shadowquic", "http3", "amneziawg", "mieru")
+    val MIHOMO_WORKING = setOf("ssr", "trusttunnel", "shadowquic", "http3", "amneziawg", "mieru", "masque")
 
     /** Nothing is blocked in 1.0.6 — every chip in «Создать вручную» has a working engine. */
     val UNSUPPORTED: Map<String, String> = emptyMap()
@@ -168,6 +168,7 @@ object ProtocolSupport {
         ProtocolRow("ShadowsocksR", ENGINE_MIHOMO),
         ProtocolRow("TrustTunnel", ENGINE_MIHOMO),
         ProtocolRow("ShadowQUIC", ENGINE_MIHOMO),
+        ProtocolRow("MASQUE (CONNECT-IP, WARP)", ENGINE_MIHOMO, "HTTP/3 или HTTP/2"),
         ProtocolRow("AmneziaWG 1.5 / 2.0 / 3.0 / 3.1 (.conf, amneziawg://, vpn://)", ENGINE_MIHOMO),
     )
 }

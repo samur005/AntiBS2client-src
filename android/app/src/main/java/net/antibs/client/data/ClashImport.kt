@@ -29,6 +29,7 @@ object ClashImport {
             "naive", "naiveproxy" -> naive(m)
             "mieru" -> mieru(m)
             "shadowtls", "shadow-tls" -> shadowTls(m)
+            "masque" -> masque(m)
             else -> null
         }
     }
@@ -285,6 +286,12 @@ object ClashImport {
             username = str(m, "username", "user"), password = str(m, "password"),
             mieruTransport = str(m, "transport", "protocol"), network = "tcp",
         )
+    }
+
+    private fun masque(m: Map<String, Any?>): XrayProfile? {
+        val host = hostOf(m) ?: return null
+        val port = port(m) ?: 443
+        return Masque.fromClash(str(m, "name"), host, port) { k -> str(m, k) }
     }
 
     private fun shadowTls(m: Map<String, Any?>): XrayProfile? {
