@@ -40,6 +40,7 @@ object ProtoCatalog {
             Item("Mieru", "mieru", "TCP / UDP", "MI", Family.OTHER),
             Item("ShadowsocksR", "ssr", "SSR", "SR", Family.OTHER),
             Item("ShadowQUIC", "shadowquic", "QUIC", "SQ", Family.OTHER),
+            Item("MASQUE", "masque", "CONNECT-IP · WARP", "MQ", Family.OTHER),
             Item("TrustTunnel", "trusttunnel", "HTTP/2 · HTTP/3", "TT", Family.OTHER),
             Item("HTTP/3", "http3", "QUIC-прокси", "H3", Family.OTHER),
             Item("SOCKS4", "socks4", "SOCKS4 / 4a", "S4", Family.OTHER),

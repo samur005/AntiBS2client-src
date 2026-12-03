@@ -184,6 +184,7 @@ object LinkParser {
             lower.startsWith("ssr://") -> parseSsr(link)
             lower.startsWith("sq://") || lower.startsWith("shadowquic://") -> parseShadowQuic(link)
             lower.startsWith("trusttunnel://") -> parseTrustTunnel(link)
+            lower.startsWith("masque://") -> Masque.parseLink(link)
             lower.startsWith("olcrtc://") -> Olcrtc.parse(link)
             OpenConnectConfig.isLink(link) -> OpenConnectConfig.parse(link)
             lower.startsWith("https://") || lower.startsWith("http://") -> {

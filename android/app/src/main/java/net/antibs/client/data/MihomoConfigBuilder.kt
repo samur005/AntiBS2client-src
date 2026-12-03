@@ -9,7 +9,7 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * Config for libmhx.so (native/mihomo-lite). Each slot = loopback SOCKS5 (127.0.0.1:[BASE_PORT]+i) that dials
- * one profile through a mihomo outbound (ssr / snell v1–v3 / trusttunnel / shadowquic) or the HTTP/3 CONNECT client.
+ * one profile through a mihomo outbound (ssr / snell v1–v3 / trusttunnel / shadowquic / masque) or the HTTP/3 CONNECT client.
  * Xray reaches the slot through a plain socks outbound (same pattern as sing-box and mieru).
  */
 object MihomoConfigBuilder {
@@ -89,6 +89,27 @@ object MihomoConfigBuilder {
                     if (p.zeroRtt) put("zero-rtt", true)
                     p.congestionControl?.ifBlank { null }?.let { put("congestion-controller", it) }
                     put("udp", true)
+                }
+                "masque" -> {
+                    // mihomo 1.19.34 masque outbound (CONNECT-IP over HTTP/3, HTTP/2, or h3-l4proxy)
+                    put("type", "masque")
+                    val priv = p.secretKey?.trim()?.takeIf { Masque.isKey(it) } ?: throw IllegalStateException("MASQUE: неверный приватный ключ (base64 DER)")
+                    val pub = p.publicKey?.trim()?.takeIf { Masque.isKey(it) } ?: throw IllegalStateException("MASQUE: неверный публичный ключ сервера (base64 DER)")
+                    put("private-key", priv)
+                    put("public-key", pub)
+                    val mode = Masque.mode(p.network)
+                    val (v4, v6) = Masque.addresses(p.localAddress)
+                    if (mode != "h3-l4proxy" && v4 == null && v6 == null) throw IllegalStateException("MASQUE: не указан адрес туннеля")
+                    v4?.let { put("ip", it) }
+                    v6?.let { put("ipv6", it) }
+                    if (mode != "h3") put("network", mode)
+                    p.sni?.ifBlank { null }?.let { put("sni", it) }
+                    p.path?.ifBlank { null }?.let { put("uri", it) }
+                    p.mtu?.takeIf { it in 1280..1500 }?.let { put("mtu", it) }
+                    if (p.insecure) put("skip-cert-verify", true)
+                    p.congestionControl?.ifBlank { null }?.let { put("congestion-controller", it) }
+                    // h3-l4proxy carries TCP only (mihomo: "l4proxy mode does not support udp")
+                    put("udp", mode != "h3-l4proxy")
                 }
                 // 1.0.19: plaintext VLESS (no TLS) — refused by Xray 26 for public addresses.
                 "vless" -> {

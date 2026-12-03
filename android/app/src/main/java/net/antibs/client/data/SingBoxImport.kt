@@ -22,8 +22,9 @@ object SingBoxImport {
     fun looksLike(el: JsonElement): Boolean = when (el) {
         is JsonObject -> when {
             el["profiles"] != null || el["subscriptionName"] != null -> false
-            el["outbounds"] is JsonArray ->
-                (el["outbounds"] as JsonArray).mapNotNull { it as? JsonObject }.any { it.str("type") != null && it.str("protocol") == null }
+            el["outbounds"] is JsonArray || el["endpoints"] is JsonArray ->
+                listOf("outbounds", "endpoints").flatMap { k -> (el[k] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty() }
+                    .any { it.str("type") != null && it.str("protocol") == null }
             else -> el.str("type") != null && el.str("protocol") == null && (el.str("server") != null || el["server_port"] != null)
         }
         is JsonArray -> el.mapNotNull { it as? JsonObject }.any { looksLike(it) }
@@ -51,8 +52,11 @@ object SingBoxImport {
         try { json.parseToJsonElement(text.trim().removePrefix("\uFEFF")) } catch (_: Exception) { null }
 
     private fun profilesOf(obj: JsonObject): List<XrayProfile> {
-        val outs = (obj["outbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }
-            ?: listOf(obj).takeIf { obj.str("type") != null } ?: return emptyList()
+        // sing-box 1.11+ keeps WireGuard / MASQUE under "endpoints"
+        val endpoints = (obj["endpoints"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val outs = ((obj["outbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.plus(endpoints)
+            ?: endpoints.ifEmpty { null }
+            ?: listOf(obj).takeIf { obj.str("type") != null } ?: return emptyList())
         val byTag = outs.associateBy { it.str("tag").orEmpty() }
         val detourTargets = outs.mapNotNull { it.str("detour") }.toSet()
         val out = ArrayList<XrayProfile>()
@@ -99,6 +103,7 @@ object SingBoxImport {
             "http" -> http(o)
             "wireguard" -> wireguard(o)
             "mieru" -> mieru(o)
+            "masque" -> masque(o)
             else -> null
         }
     }
@@ -308,6 +313,20 @@ object SingBoxImport {
             username = o.str("username"), password = o.str("password"),
             mieruTransport = o.str("transport"), network = "tcp",
         )
+    }
+
+    /** sing-box-style MASQUE endpoint (as written by Rawline): private_key, peer_public_key, address[], http_version, tls. */
+    private fun masque(o: JsonObject): XrayProfile? {
+        val host = o.str("server") ?: return null
+        val port = o.int("server_port") ?: 443
+        val addr = (o["address"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.joinToString(",") ?: o.str("address")
+        val tls = o.obj("tls")
+        return Masque.profile(
+            name = name(o, host), server = host, port = port,
+            privateKey = o.str("private_key") ?: return null, publicKey = o.str("peer_public_key", "public_key") ?: return null,
+            localAddress = addr, mode = if (o.int("http_version") == 2) "h2" else "h3",
+            sni = tls?.str("server_name"), mtu = o.int("mtu"), insecure = tls?.bool("insecure") == true,
+        ).takeIf { Masque.isKey(it.secretKey) && Masque.isKey(it.publicKey) }
     }
 
     private fun transport(base: XrayProfile, o: JsonObject): XrayProfile {

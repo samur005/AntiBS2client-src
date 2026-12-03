@@ -77,7 +77,7 @@ object Format {
         "socks" -> "SOCKS5"; "http" -> "HTTP"; "https" -> "HTTPS"; "http3" -> "HTTP/3"
         "tuic" -> "TUIC"; "anytls" -> "AnyTLS"; "shadowtls" -> "ShadowTLS"
         "ssh" -> "SSH"; "snell" -> "Snell"; "naive" -> "Naive"; "mieru" -> "Mieru"
-        "socks4" -> "SOCKS4"; "ssr" -> "ShadowsocksR"; "trusttunnel" -> "TrustTunnel"; "shadowquic" -> "ShadowQUIC"
+        "socks4" -> "SOCKS4"; "ssr" -> "ShadowsocksR"; "trusttunnel" -> "TrustTunnel"; "shadowquic" -> "ShadowQUIC"; "masque" -> "MASQUE"
         "amneziawg" -> "AmneziaWG"; "qwdtt" -> "qWDTT"; "amneziakey" -> "Amnezia (vpn://)"
         "olcrtc" -> "olcRTC"; "openvpn" -> "OpenVPN"; "openconnect" -> "OpenConnect"; "sstp" -> "SSTP"; "zerotier" -> "ZeroTier"
         "chain" -> "Цепь"; "balancer" -> "Балансировщик"; "custom" -> "JSON"
