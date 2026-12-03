@@ -37,15 +37,24 @@ object VkAccountTurn {
 
     fun scrub(text: String): String = longToken.replace(text, "<…>")
 
+    /**
+     * Line for the qWDTT core's stdin (native/qwdtt-client/vk_account.go, handleTurnCredsStdinLine):
+     * `TURN_CREDS|<hash>|<base64(JSON {"u","p","urls"})>`. The core reads the short keys `u`/`p`;
+     * "user"/"pass" used to be sent here and arrived as "empty fields".
+     */
     fun encodeStdin(hash: String, creds: VkTurnCreds): String {
         val json = JSONObject()
-            .put("user", creds.user)
-            .put("pass", creds.pass)
+            .put("u", creds.user)
+            .put("p", creds.pass)
             .put("urls", JSONArray(creds.urls))
             .toString()
         val b64 = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         return "TURN_CREDS|$hash|$b64"
     }
+
+    /** Tells the core that this hash cannot get credentials, so its group fails at once. */
+    fun encodeStdinError(hash: String, reason: String = "join"): String =
+        "TURN_CREDS|$hash|error:" + reason.replace(Regex("[|\\r\\n]"), " ").take(60)
 
     fun parseTurn(ts: JSONObject?): VkTurnCreds? {
         ts ?: return null

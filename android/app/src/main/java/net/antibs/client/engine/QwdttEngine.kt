@@ -113,7 +113,7 @@ class QwdttEngine(
                         thread(name = "qwdtt-vk-turn", isDaemon = true) { supplyAccountTurn(hash) }
                     }
                     line.contains("FATAL_AUTH") -> { VpnState.log(line); onFatal("qWDTT: ошибка авторизации (пароль/срок/устройство)") }
-                    else -> if (!line.contains("STATS|") && line.isNotBlank()) VpnState.log("[qWDTT] ${line.take(300)}")
+                    else -> if (!line.contains("STATS|") && line.isNotBlank()) VpnState.log("[qWDTT] ${redactLog(line).take(300)}")
                 }
             }
         } catch (_: Exception) {
@@ -146,7 +146,7 @@ class QwdttEngine(
             stdin?.apply { write(line + "\n"); flush() }
             VpnState.log("[qWDTT] учётные данные TURN переданы клиенту")
         } catch (e: Exception) {
-            try { stdin?.apply { write("TURN_CREDS|error:join\n"); flush() } } catch (_: Exception) {}
+            try { stdin?.apply { write(net.antibs.client.vk.VkAccountTurn.encodeStdinError(hash) + "\n"); flush() } } catch (_: Exception) {}
             VpnState.log("[qWDTT] не удалось получить TURN по аккаунту VK: ${net.antibs.client.vk.VkAccountTurn.scrub(e.message.orEmpty())}")
         }
     }
@@ -201,6 +201,14 @@ class QwdttEngine(
 
     companion object {
         @Volatile var current: QwdttEngine? = null
+
+        private val turnCredsLine = Regex("TURN_CREDS\\|([^|\\s]{0,8})[^|\\s]*\\|(error:[^\\s]*)?\\S*")
+
+        /** Never put TURN credentials or full call hashes into the visible log (older cores echo stdin). */
+        fun redactLog(line: String): String = turnCredsLine.replace(line) { m ->
+            val err = m.groupValues[2]
+            "TURN_CREDS|${m.groupValues[1]}...|" + if (err.isNotEmpty()) err else "<redacted>"
+        }
 
         fun hashesOf(profile: net.antibs.client.data.QwdttProfile, globalHashes: String, accountHashes: String = ""): List<String> =
             (profile.hashes.ifBlank { globalHashes }.ifBlank { accountHashes })

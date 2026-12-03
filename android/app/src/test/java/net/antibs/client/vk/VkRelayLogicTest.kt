@@ -1,5 +1,6 @@
 package net.antibs.client.vk
 
+import net.antibs.client.engine.QwdttEngine
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,6 +88,32 @@ class VkRelayLogicTest {
         val line = VkAccountTurn.encodeStdin("synthhashfixture1", creds)
         assertTrue(line.startsWith("TURN_CREDS|synthhashfixture1|"))
         assertFalse(VkAccountTurn.scrub("token uumk4Qa9xxxxYYYYZZZZabcd").contains("uumk4Qa9xxxxYYYYZZZZabcd"))
+    }
+
+    /** Pins the app side to the core's parser (native/qwdtt-client/vk_account.go): keys u / p / urls. */
+    @Test fun stdinLineUsesTheKeysTheCoreReads() {
+        val creds = VkTurnCreds("synthuser", "synthpass", listOf("turn:203.0.113.5:19302", "turn:203.0.113.5:19302"))
+        val line = VkAccountTurn.encodeStdin("synthhashfixture1", creds)
+        val parts = line.split("|")
+        assertEquals(3, parts.size)
+        assertEquals("TURN_CREDS", parts[0])
+        assertEquals("synthhashfixture1", parts[1])
+        val json = JSONObject(String(java.util.Base64.getDecoder().decode(parts[2]), Charsets.UTF_8))
+        assertEquals("synthuser", json.getString("u"))
+        assertEquals("synthpass", json.getString("p"))
+        assertEquals(2, json.getJSONArray("urls").length())
+        assertFalse(json.has("user")); assertFalse(json.has("pass"))
+        assertEquals("TURN_CREDS|synthhashfixture1|error:join", VkAccountTurn.encodeStdinError("synthhashfixture1"))
+        assertFalse(VkAccountTurn.encodeStdinError("h", "a|b\nc").contains("\n"))
+    }
+
+    @Test fun logRedactionHidesCredsAndFullHash() {
+        val line = VkAccountTurn.encodeStdin("Lgw0hKZsFullHashValue", VkTurnCreds("synthuser", "synthpass", listOf("turn:203.0.113.5:19302")))
+        val shown = QwdttEngine.redactLog("2026/12/03 20:00:00 [STDIN] $line")
+        assertFalse(shown.contains("FullHashValue")); assertFalse(shown.contains(line.substringAfterLast('|')))
+        assertTrue(shown.contains("TURN_CREDS|Lgw0hKZs...|<redacted>"))
+        assertEquals("TURN_CREDS|Lgw0hKZs...|error:join", QwdttEngine.redactLog("TURN_CREDS|Lgw0hKZsFullHashValue|error:join"))
+        assertEquals("[STDIN] STOP", QwdttEngine.redactLog("[STDIN] STOP"))
     }
 
     @Test fun loginStartUrlFallsBackAfterUnknownMethod() {
