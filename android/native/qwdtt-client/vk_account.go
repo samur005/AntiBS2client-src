@@ -15,6 +15,9 @@ import (
 
 const accountCredsLifetime = 9 * time.Minute
 
+// How long a group waits for the app to answer VK_AUTH_REQUIRED (join + TURN lookup takes seconds).
+const accountCredsWait = 90 * time.Second
+
 type injectedTurnCreds struct {
 	Username  string
 	Password  string
@@ -26,6 +29,44 @@ type turnCredsPayload struct {
 	User string   `json:"u"`
 	Pass string   `json:"p"`
 	URLs []string `json:"urls"`
+	// Err is set by "TURN_CREDS|<link>|error:<reason>" (never serialized by the Android side as JSON).
+	Err string `json:"-"`
+}
+
+// UnmarshalJSON accepts the canonical {"u","p","urls"} and the longer spellings
+// ("user"/"username", "pass"/"password"/"credential", "url") so a client/core naming drift
+// cannot silently produce "empty fields" again.
+func (p *turnCredsPayload) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		U          string   `json:"u"`
+		P          string   `json:"p"`
+		User       string   `json:"user"`
+		Username   string   `json:"username"`
+		Pass       string   `json:"pass"`
+		Password   string   `json:"password"`
+		Credential string   `json:"credential"`
+		URLs       []string `json:"urls"`
+		URL        string   `json:"url"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	p.User = firstNonEmpty(raw.U, raw.User, raw.Username)
+	p.Pass = firstNonEmpty(raw.P, raw.Pass, raw.Password, raw.Credential)
+	p.URLs = raw.URLs
+	if raw.URL != "" {
+		p.URLs = append(p.URLs, raw.URL)
+	}
+	return nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 type vkCredsFile struct {
@@ -45,8 +86,54 @@ func init() {
 	injectedCredsByLink = make(map[string]injectedTurnCreds)
 }
 
-// TurnCredsResultChan receives TURN credentials from Android stdin handler.
-var TurnCredsResultChan = make(chan turnCredsPayload, 1)
+// credWaiters: groups waiting for account TURN creds, keyed by call hash. The Android side answers
+// per hash, so a reply for hash A can no longer be consumed by a group waiting for hash B.
+var (
+	credWaitersMu sync.Mutex
+	credWaiters   = make(map[string][]chan turnCredsPayload)
+)
+
+func addCredWaiter(link string) chan turnCredsPayload {
+	ch := make(chan turnCredsPayload, 1)
+	credWaitersMu.Lock()
+	credWaiters[link] = append(credWaiters[link], ch)
+	credWaitersMu.Unlock()
+	return ch
+}
+
+func removeCredWaiter(link string, ch chan turnCredsPayload) {
+	credWaitersMu.Lock()
+	defer credWaitersMu.Unlock()
+	list := credWaiters[link]
+	for i, c := range list {
+		if c == ch {
+			list = append(list[:i], list[i+1:]...)
+			break
+		}
+	}
+	if len(list) == 0 {
+		delete(credWaiters, link)
+	} else {
+		credWaiters[link] = list
+	}
+}
+
+// deliverCreds hands a result to the waiters of link; an empty link means "every waiter".
+func deliverCreds(link string, payload turnCredsPayload) {
+	credWaitersMu.Lock()
+	defer credWaitersMu.Unlock()
+	for l, list := range credWaiters {
+		if link != "" && l != link {
+			continue
+		}
+		for _, ch := range list {
+			select {
+			case ch <- payload:
+			default:
+			}
+		}
+	}
+}
 
 func setVkAuthMode(mode string) string {
 	mode = strings.ToLower(strings.TrimSpace(mode))
@@ -81,13 +168,6 @@ func getVkAnonPath() string {
 		return "vkcalls"
 	}
 	return path
-}
-
-func drainTurnCredsResult() {
-	select {
-	case <-TurnCredsResultChan:
-	default:
-	}
 }
 
 func injectTurnCreds(link, user, pass string, urls []string) {
@@ -150,39 +230,56 @@ func loadVkCredsFile(path string) error {
 	return nil
 }
 
+// handleTurnCredsStdinLine parses
+//
+//	TURN_CREDS|<hash>|<base64(JSON {"u","p","urls"})>   credentials for one call hash
+//	TURN_CREDS|<hash>|error:<reason>                     the app could not get creds for that hash
+//	TURN_CREDS|error:<reason>                            legacy: fail every waiter
+//
+// A rejected or malformed line fails the waiting group at once instead of leaving it to the 5-minute timeout.
 func handleTurnCredsStdinLine(line string) {
 	line = strings.TrimPrefix(line, "TURN_CREDS|")
 	if strings.HasPrefix(line, "error:") {
-		drainTurnCredsResult()
-		TurnCredsResultChan <- turnCredsPayload{}
+		deliverCreds("", turnCredsPayload{Err: strings.TrimPrefix(line, "error:")})
 		return
 	}
 
 	parts := strings.SplitN(line, "|", 2)
 	if len(parts) != 2 {
+		log.Printf("[VK Auth] TURN_CREDS malformed line")
 		return
 	}
 	link := strings.TrimSpace(parts[0])
-	payloadRaw, err := base64.StdEncoding.DecodeString(parts[1])
+	if strings.HasPrefix(parts[1], "error:") {
+		log.Printf("[VK Auth] TURN_CREDS error from app for link %s...: %s", shortLink(link), strings.TrimPrefix(parts[1], "error:"))
+		deliverCreds(link, turnCredsPayload{Err: strings.TrimPrefix(parts[1], "error:")})
+		return
+	}
+	payload, err := decodeTurnCredsPayload(parts[1])
 	if err != nil {
-		log.Printf("[VK Auth] TURN_CREDS decode error: %v", err)
+		log.Printf("[VK Auth] TURN_CREDS rejected for link %s...: %v", shortLink(link), err)
+		deliverCreds(link, turnCredsPayload{Err: err.Error()})
 		return
 	}
+	injectTurnCreds(link, payload.User, payload.Pass, payload.URLs)
+	payload.URLs = cloneStringSlice(turnURLsToAddresses(payload.URLs))
+	deliverCreds(link, payload)
+	log.Printf("[VK Auth] Account TURN creds received for link %s... (urls=%d)", shortLink(link), len(payload.URLs))
+}
+
+func decodeTurnCredsPayload(b64 string) (turnCredsPayload, error) {
 	var payload turnCredsPayload
-	if err := json.Unmarshal(payloadRaw, &payload); err != nil {
-		log.Printf("[VK Auth] TURN_CREDS JSON error: %v", err)
-		return
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return payload, fmt.Errorf("decode error: %v", err)
 	}
-	if payload.User == "" || payload.Pass == "" || len(payload.URLs) == 0 {
-		log.Printf("[VK Auth] TURN_CREDS rejected: empty fields for link %s", link)
-		return
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return payload, fmt.Errorf("JSON error: %v", err)
 	}
-		injectTurnCreds(link, payload.User, payload.Pass, payload.URLs)
-		normalized := turnURLsToAddresses(payload.URLs)
-		payload.URLs = cloneStringSlice(normalized)
-		drainTurnCredsResult()
-		TurnCredsResultChan <- payload
-	log.Printf("[VK Auth] Account TURN creds received for link %s (urls=%d)", link, len(payload.URLs))
+	if payload.User == "" || payload.Pass == "" || len(turnURLsToAddresses(payload.URLs)) == 0 {
+		return payload, fmt.Errorf("empty fields (user=%t pass=%t urls=%d)", payload.User != "", payload.Pass != "", len(payload.URLs))
+	}
+	return payload, nil
 }
 
 func requestAccountTurnCreds(ctx context.Context, link string, streamID int) (string, string, []string, error) {
@@ -191,19 +288,19 @@ func requestAccountTurnCreds(ctx context.Context, link string, streamID int) (st
 		return u, p, urls, nil
 	}
 
-	drainTurnCredsResult()
+	ch := addCredWaiter(link)
+	defer removeCredWaiter(link, ch)
 	fmt.Printf("VK_AUTH_REQUIRED|%s\n", link)
 	log.Printf("[STREAM %d] [VK Auth] Waiting for account TURN creds (link=%s...)", streamID, shortLink(link))
 
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	waitCtx, cancel := context.WithTimeout(ctx, accountCredsWait)
 	defer cancel()
 
 	select {
-	case payload := <-TurnCredsResultChan:
-		if payload.User == "" {
-			return "", "", nil, fmt.Errorf("VK account auth cancelled")
+	case payload := <-ch:
+		if payload.Err != "" || payload.User == "" {
+			return "", "", nil, fmt.Errorf("VK account TURN creds unavailable for link %s...: %s", shortLink(link), firstNonEmpty(payload.Err, "cancelled"))
 		}
-		injectTurnCreds(link, payload.User, payload.Pass, payload.URLs)
 		if u, p, urls, ok := getInjectedTurnCreds(link); ok {
 			return u, p, urls, nil
 		}
@@ -226,4 +323,20 @@ func fetchAccountVkCreds(ctx context.Context, link string, streamID int) (string
 		return u, p, urls, nil
 	}
 	return requestAccountTurnCreds(ctx, link, streamID)
+}
+
+// redactStdinLine keeps TURN credentials and VK call hashes out of the log.
+func redactStdinLine(line string) string {
+	if !strings.HasPrefix(line, "TURN_CREDS|") {
+		return line
+	}
+	rest := strings.TrimPrefix(line, "TURN_CREDS|")
+	parts := strings.SplitN(rest, "|", 2)
+	if len(parts) != 2 {
+		return "TURN_CREDS|<redacted>"
+	}
+	if strings.HasPrefix(parts[1], "error:") {
+		return "TURN_CREDS|" + shortLink(strings.TrimSpace(parts[0])) + "...|" + parts[1]
+	}
+	return fmt.Sprintf("TURN_CREDS|%s...|<%d bytes redacted>", shortLink(strings.TrimSpace(parts[0])), len(parts[1]))
 }

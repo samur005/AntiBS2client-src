@@ -129,6 +129,17 @@ object SingBoxConfigBuilder {
                 put("version", if (p.method == "4") "4" else "4a")
                 if (!p.username.isNullOrEmpty()) put("username", p.username)
             }
+            "shadowtls" -> {
+                val method = p.method?.ifBlank { null } ?: throw IllegalStateException("ShadowTLS: укажите метод внутреннего Shadowsocks")
+                val inner = p.innerPassword?.ifBlank { null } ?: throw IllegalStateException("ShadowTLS: укажите пароль внутреннего Shadowsocks")
+                val ver = (p.protoVersion ?: 3).coerceIn(1, 3)
+                if (ver >= 2 && p.password.isNullOrBlank()) throw IllegalStateException("ShadowTLS v$ver: не указан пароль рукопожатия")
+                put("type", "shadowsocks")
+                put("tag", tag)
+                put("method", method)
+                put("password", inner)
+                put("detour", "$tag-stls")
+            }
             "naive" -> {
                 put("type", "naive")
                 put("tag", tag)
@@ -166,6 +177,19 @@ object SingBoxConfigBuilder {
         }.toMap()
     }
 
+    /** ShadowTLS handshake outbound that a Shadowsocks outbound detours through. */
+    fun shadowTlsHandshake(p: XrayProfile, tag: String): JsonObject {
+        val ver = (p.protoVersion ?: 3).coerceIn(1, 3)
+        return buildJsonObject {
+            put("type", "shadowtls")
+            put("tag", "$tag-stls")
+            server(p)
+            put("version", ver)
+            if (ver >= 2) put("password", p.password ?: "")
+            put("tls", tls(p, utls = true))
+        }
+    }
+
     /**
      * Full sing-box config. [dnsServer] resolves the proxy servers' domains (the sing-box process is outside
      * the VPN, so the underlying network's DNS works; 1.1.1.1 as fallback).
@@ -196,7 +220,13 @@ object SingBoxConfigBuilder {
         putJsonArray("outbounds") {
             slots.forEach { s ->
                 val ob = outbound(s.profile, "out-${s.index}")
-                add(if (s.bridgePort != null) buildJsonObject { ob.forEach { (k, v) -> put(k, v) }; put("detour", "bridge-${s.index}") } else ob)
+                if (s.profile.protocol == "shadowtls") {
+                    add(ob)
+                    val hs = shadowTlsHandshake(s.profile, "out-${s.index}")
+                    add(if (s.bridgePort != null) buildJsonObject { hs.forEach { (k, v) -> put(k, v) }; put("detour", "bridge-${s.index}") } else hs)
+                } else {
+                    add(if (s.bridgePort != null) buildJsonObject { ob.forEach { (k, v) -> put(k, v) }; put("detour", "bridge-${s.index}") } else ob)
+                }
                 if (s.bridgePort != null) add(buildJsonObject {
                     put("type", "socks"); put("tag", "bridge-${s.index}")
                     put("server", "127.0.0.1"); put("server_port", s.bridgePort); put("version", "5")

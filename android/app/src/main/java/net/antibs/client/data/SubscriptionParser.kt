@@ -176,6 +176,17 @@ object SubscriptionParser {
                     upload = ui.upload, download = ui.download, total = ui.total, expireEpoch = ui.expire,
                 )
             }
+            // Arbitrary sing-box JSON (full config or outbound list) — only types we can actually run.
+            if (SingBoxImport.looksLike(text)) {
+                val sb = uniqueIds(SingBoxImport.entries(text, subscriptionId))
+                if (sb.isNotEmpty()) {
+                    return RemoteSubscription(
+                        kind = "remnawave", title = title, description = "",
+                        upload = ui.upload, download = ui.download, total = ui.total, expireEpoch = ui.expire,
+                        trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = sb, routing = bodyRouting.orEmpty(),
+                    )
+                }
+            }
             // 1.0.19: Xray JSON subscription (3x-ui / Remnawave / LucX «json»): an array of full Xray configs
             // (or one config) — each becomes a «Свой JSON» host named by its "remarks".
             val xs = parseXrayJsonConfigs(text, subscriptionId)
@@ -191,9 +202,9 @@ object SubscriptionParser {
                 trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = uniqueIds(xs), routing = xr.orEmpty(),
             )
         }
-        // 2.0.45: Clash / mihomo YAML — Snell entries (`type: snell`, incl. version 6) become hosts
-        val clash = if (SnellFormats.looksLikeClash(text)) SnellFormats.clashYaml(text).map { p ->
-            ServerEntry(LinkParser.stableId("x", (subscriptionId ?: "") + "clash:" + p.remarks + p.server + p.port), EngineKind.XRAY, p.remarks, subscriptionId, xray = p)
+        // Clash / mihomo YAML — every proxy type the app can actually run (not only Snell).
+        val clash = if (ClashImport.looksLike(text)) ClashImport.profiles(text).map { p ->
+            ServerEntry(LinkParser.stableId("x", (subscriptionId ?: "") + "clash:" + p.protocol + p.remarks + p.server + p.port), EngineKind.XRAY, p.remarks, subscriptionId, xray = p)
         } else emptyList()
         val servers = uniqueIds(clash + text.lines().mapNotNull { LinkParser.parse(it, subscriptionId) })
         if (servers.isEmpty()) return null
@@ -228,7 +239,11 @@ object SubscriptionParser {
             is JsonArray -> root.mapNotNull { it as? JsonObject }
             is JsonObject -> listOf(root)
             else -> emptyList()
-        }.filter { it["outbounds"] is JsonArray }
+        }.filter { cfg ->
+            val outs = (cfg["outbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return@filter false
+            // skip sing-box configs (they use "type", not "protocol")
+            outs.any { (it["protocol"] as? JsonPrimitive)?.contentOrNull != null }
+        }
         return configs.mapIndexedNotNull { idx, cfg ->
             val outs = (cfg["outbounds"] as JsonArray).mapNotNull { it as? JsonObject }
             val real = outs.filter { (it["protocol"] as? JsonPrimitive)?.contentOrNull?.lowercase() !in PLUMBING }

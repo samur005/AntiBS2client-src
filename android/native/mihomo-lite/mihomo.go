@@ -58,6 +58,12 @@ func newMihomoDialer(m map[string]any) (*mihomoDialer, error) {
 		if err = dec.Decode(m, o); err == nil {
 			p, err = outbound.NewMieru(*o)
 		}
+	case "masque":
+		// 2.3.8: MASQUE (CONNECT-IP over HTTP/3 or HTTP/2, h3-l4proxy), Cloudflare WARP style endpoints.
+		o := &outbound.MasqueOption{}
+		if err = dec.Decode(m, o); err == nil {
+			p, err = outbound.NewMasque(*o)
+		}
 	case "wireguard":
 		// 1.0.19: WireGuard / AmneziaWG (amnezia-wg-option: jc, jmin, jmax, s1–s4, h1–h4 incl. AWG 2.0 ranges, i1–i5).
 		o := &outbound.WireGuardOption{}

@@ -139,7 +139,7 @@ func main() {
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
 			if !strings.Contains(line, "error:tunnel stopped") {
-				log.Printf("[STDIN] %s", line)
+				log.Printf("[STDIN] %s", redactStdinLine(line))
 			}
 			switch {
 			case line == "PAUSE":

@@ -45,7 +45,7 @@ object ImportText {
             return if (one != null) ImportOutcome.Servers(listOf(one))
             else ImportOutcome.Failed("Не удалось разобрать JSON")
         }
-        // 2.0.45: pasted Clash / mihomo YAML — Snell entries (incl. v6)
+        // Clash / mihomo YAML — types the app can run, including already-supported ones and Snell
         if (SnellFormats.looksLikeClash(text)) {
             val q = SubscriptionParser.parse(text, subscriptionId)
             if (q != null && q.servers.isNotEmpty()) return ImportOutcome.Servers(q.servers)
@@ -59,7 +59,7 @@ object ImportText {
             val inner = dec.lines().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { LinkParser.parse(it, subscriptionId) }
             if (inner.isNotEmpty()) return ImportOutcome.Servers(inner)
         }
-        return ImportOutcome.Failed("Не распознано: ссылка, подписка или JSON")
+        return ImportOutcome.Failed("Не распознано: ссылка, подписка, Clash YAML или JSON")
     }
 
     /**

@@ -182,7 +182,7 @@ fun AddServersSheet(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
                 placeholder = {
                     Text(
-                        "vless://, hy2://, tuic://, olcrtc://, ssr://, snell://… или URL подписки; конфигурация WG/AWG [Interface]…",
+                        "vless://, shadowtls://, hy2://, tuic://, olcrtc://, ssr://, snell://…, Clash YAML, sing-box JSON или URL подписки; конфигурация WG/AWG [Interface]…",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp,
                     )
@@ -441,16 +441,16 @@ private fun ManualFormDialog(
     var remarks by remember { mutableStateOf("") }
     var server by remember { mutableStateOf("") }
     var port by remember { mutableStateOf(when (protocol) {
-        "hysteria", "hysteria1", "http", "https", "http3", "tuic", "anytls", "naive", "mieru" -> "443"
+        "hysteria", "hysteria1", "http", "https", "http3", "tuic", "anytls", "naive", "mieru", "shadowtls" -> "443"
         "socks", "socks4" -> "1080"; "wireguard", "amneziawg" -> "51820"; "ssh" -> "22"; "snell" -> "440"; "ssr" -> "8388"; else -> "443"
     }) }
     var uuid by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
-    var method by remember { mutableStateOf(when (protocol) { "shadowsocks" -> "aes-256-gcm"; "ssr" -> "aes-256-cfb"; "snell" -> ""; else -> "auto" }) }
+    var method by remember { mutableStateOf(when (protocol) { "shadowsocks", "shadowtls" -> "aes-256-gcm"; "ssr" -> "aes-256-cfb"; "snell" -> ""; else -> "auto" }) }
     var network by remember { mutableStateOf("tcp") }
     var security by remember { mutableStateOf(when (protocol) {
-        "hysteria", "hysteria1", "trojan", "https", "http3", "tuic", "anytls", "naive" -> "tls"
+        "hysteria", "hysteria1", "trojan", "https", "http3", "tuic", "anytls", "naive", "shadowtls" -> "tls"
         else -> ""
     }) }
     var congestion by remember { mutableStateOf("bbr") }
@@ -497,6 +497,16 @@ private fun ManualFormDialog(
     var mieruMux by remember { mutableStateOf("") }
     var mieruHs by remember { mutableStateOf("") }
     var ssObfs by remember { mutableStateOf("") }
+    var innerPassword by remember { mutableStateOf("") }
+    var stlsVer by remember { mutableStateOf("3") }
+    var kcpSeed by remember { mutableStateOf("") }
+    var kcpMtu by remember { mutableStateOf("1350") }
+    var kcpTti by remember { mutableStateOf("50") }
+    var kcpUp by remember { mutableStateOf("5") }
+    var kcpDown by remember { mutableStateOf("20") }
+    var kcpCongest by remember { mutableStateOf(false) }
+    var kcpHeader by remember { mutableStateOf("none") }
+    var masqueMode by remember { mutableStateOf("h3") }
     val formErrors: List<String> = when (protocol) {
         "amneziawg" -> net.antibs.client.data.ManualForms.amneziaWgErrors(server, port, secretKey, pbk, psk, localAddress, mtu, awg.toMap())
         "qwdtt" -> net.antibs.client.data.ManualForms.qwdttErrors(qPeer, qWorkers, qPort, password)
@@ -506,6 +516,14 @@ private fun ManualFormDialog(
             if (pbk.isNotBlank() && !net.antibs.client.data.ManualForms.isWgKey(pbk)) add("public key")
             if (psk.isNotBlank() && !net.antibs.client.data.ManualForms.isWgKey(psk)) add("PSK")
             if (reserved.isNotBlank() && reserved.split(',').map { it.trim().toIntOrNull() }.let { r -> r.size != 3 || r.any { it == null || it !in 0..255 } }) add("reserved (три числа 0–255)")
+        }
+        "masque" -> net.antibs.client.data.Masque.errors(server, port, secretKey, pbk, localAddress, masqueMode, mtu)
+        "shadowtls" -> buildList {
+            val v = stlsVer.toIntOrNull() ?: 3
+            if (v !in 1..3) add("версия ShadowTLS (1–3)")
+            if (v >= 2 && password.isBlank()) add("пароль рукопожатия")
+            if (method.isBlank()) add("метод внутреннего Shadowsocks")
+            if (innerPassword.isBlank()) add("пароль внутреннего Shadowsocks")
         }
         else -> emptyList()
     }
@@ -585,12 +603,23 @@ private fun ManualFormDialog(
                         OutlinedTextField(port, { port = it.filter { c -> c.isDigit() } }, label = { Text("Порт") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         when (protocol) {
                             "vless", "vmess" -> OutlinedTextField(uuid, { uuid = it }, label = { Text("UUID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            "trojan", "hysteria", "hysteria1", "shadowsocks", "tuic", "anytls", "snell", "naive", "ssh", "ssr" ->
+                            "trojan", "hysteria", "hysteria1", "shadowsocks", "tuic", "anytls", "snell", "naive", "ssh", "ssr", "shadowtls" ->
                                 OutlinedTextField(password, { password = it }, label = { Text(when (protocol) { "hysteria" -> "Auth"; "snell" -> "PSK"; else -> "Пароль" }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             "socks4" -> OutlinedTextField(username, { username = it }, label = { Text("User ID (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             "socks", "http", "https", "http3", "mieru", "trusttunnel", "shadowquic" -> {
                                 OutlinedTextField(username, { username = it }, label = { Text(if (protocol == "mieru") "Имя пользователя" else "Логин") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            }
+                            "masque" -> {
+                                Text("MASQUE (CONNECT-IP): ключи — base64 DER, как в конфиге WARP / mihomo.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(secretKey, { secretKey = it.trim() }, label = { Text("Приватный ключ ECDSA (private-key)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(pbk, { pbk = it.trim() }, label = { Text("Публичный ключ сервера (public-key)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(localAddress, { localAddress = it }, label = { Text("Адрес туннеля IPv4, IPv6 (через запятую)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Text("Транспорт", fontSize = 13.sp)
+                                OptionRow(listOf("h3" to "HTTP/3", "h2" to "HTTP/2", "h3-l4proxy" to "HTTP/3 L4 (без UDP)"), masqueMode) { masqueMode = it }
+                                OutlinedTextField(sni, { sni = it }, label = { Text("SNI (пусто — по умолчанию WARP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(mtu, { mtu = it.filter(Char::isDigit) }, label = { Text("MTU (1280–1500, необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                CheckLine("Не проверять сертификат", insecure) { insecure = it }
                             }
                             "wireguard", "amneziawg" -> {
                                 OutlinedTextField(secretKey, { secretKey = it.trim() }, label = { Text("Приватный ключ (PrivateKey)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -627,6 +656,22 @@ private fun ManualFormDialog(
                             OptionRow(listOf("" to "нет", "http" to "obfs-local (http)"), ssObfs) { ssObfs = it }
                             if (ssObfs.isNotBlank()) OutlinedTextField(host, { host = it }, label = { Text("obfs-host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         }
+
+                        if (protocol == "shadowtls") {
+                            Text("Версия рукопожатия", fontSize = 13.sp)
+                            OptionRow(listOf("1", "2", "3"), stlsVer) { stlsVer = it }
+                            Text("Внутренний Shadowsocks (нужен для рабочего прокси)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                listOf(
+                                    listOf("aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305"),
+                                    listOf("2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"),
+                                ).forEach { OptionRow(it, method) { m -> method = m } }
+                            }
+                            OutlinedTextField(innerPassword, { innerPassword = it }, label = { Text("Пароль внутреннего Shadowsocks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(sni, { sni = it }, label = { Text("SNI") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(fp, { fp = it }, label = { Text("uTLS fingerprint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            CheckLine("Не проверять сертификат", insecure) { insecure = it }
+                        }
                         if (protocol == "vmess") {
                             OutlinedTextField(method, { method = it }, label = { Text(if (protocol == "vmess") "Security" else "Method") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         }
@@ -642,6 +687,18 @@ private fun ManualFormDialog(
                                 OutlinedTextField(sid, { sid = it }, label = { Text("sid") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(flow, { flow = it }, label = { Text("flow") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             }
+                        }
+
+                        if (protocol in setOf("vless", "vmess", "trojan") && (network == "kcp" || network == "mkcp")) {
+                            Text("mKCP", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Заголовок (камуфляж)", fontSize = 13.sp)
+                            OptionRow(listOf("none", "srtp", "utp", "wechat-video", "dtls", "wireguard", "dns"), kcpHeader) { kcpHeader = it }
+                            OutlinedTextField(kcpSeed, { kcpSeed = it }, label = { Text("seed (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(kcpMtu, { kcpMtu = it.filter(Char::isDigit) }, label = { Text("MTU (576–1500)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(kcpTti, { kcpTti = it.filter(Char::isDigit) }, label = { Text("TTI (10–100)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(kcpUp, { kcpUp = it.filter(Char::isDigit) }, label = { Text("uplinkCapacity") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(kcpDown, { kcpDown = it.filter(Char::isDigit) }, label = { Text("downlinkCapacity") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            CheckLine("congestion", kcpCongest) { kcpCongest = it }
                         }
                         if (protocol == "hysteria" || protocol == "hysteria1") {
                             OutlinedTextField(sni, { sni = it }, label = { Text("SNI") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -741,6 +798,8 @@ private fun ManualFormDialog(
                 }
                 val profile = when (protocol) {
                     "amneziawg" -> net.antibs.client.data.ManualForms.amneziaWg(remarks, server, portNum, secretKey, pbk, psk, localAddress, mtu, awg.toMap())
+                    "masque" -> net.antibs.client.data.Masque.profile(name, server, portNum, secretKey, pbk, localAddress, masqueMode,
+                        sni.ifBlank { null }, mtu.toIntOrNull(), insecure)
                     "custom" -> XrayProfile(name, "custom", "", 0, customJson = json, unsupportedReason = if (json.isBlank()) "Пустой JSON" else null)
                     "chain" -> XrayProfile(name, "chain", "", 0, chainIds = chainIds,
                         unsupportedReason = if (chainIds.isEmpty()) "Выберите серверы" else null)
@@ -778,13 +837,43 @@ private fun ManualFormDialog(
                     "vless" -> XrayProfile(name, "vless", server, portNum, id = uuid, encryption = "none", flow = flow.ifBlank { null },
                         network = network.ifBlank { "tcp" }, security = security.ifBlank { null }, sni = sni.ifBlank { null },
                         fingerprint = fp.ifBlank { null }, publicKey = pbk.ifBlank { null }, shortId = sid.ifBlank { null },
-                        path = path.ifBlank { null }, host = host.ifBlank { null }, unsupportedReason = reason)
+                        path = path.ifBlank { null }, host = host.ifBlank { null }, unsupportedReason = reason,
+                        kcp = if (network == "kcp" || network == "mkcp") linkedMapOf(
+                            "mtu" to kcpMtu.ifBlank { "1350" },
+                            "tti" to kcpTti.ifBlank { "50" },
+                            "uplinkCapacity" to kcpUp.ifBlank { "5" },
+                            "downlinkCapacity" to kcpDown.ifBlank { "20" },
+                            "congestion" to if (kcpCongest) "true" else "false",
+                            "seed" to kcpSeed,
+                            "header" to kcpHeader,
+                        ).filterValues { it.isNotBlank() }.ifEmpty { null } else null,
+                        headerType = if (network == "kcp" || network == "mkcp") kcpHeader.ifBlank { "none" } else null,)
                     "vmess" -> XrayProfile(name, "vmess", server, portNum, id = uuid, method = method, network = network.ifBlank { "tcp" },
                         security = security.ifBlank { null }, sni = sni.ifBlank { null }, fingerprint = fp.ifBlank { null },
-                        path = path.ifBlank { null }, host = host.ifBlank { null }, unsupportedReason = reason)
+                        path = path.ifBlank { null }, host = host.ifBlank { null }, unsupportedReason = reason,
+                        kcp = if (network == "kcp" || network == "mkcp") linkedMapOf(
+                            "mtu" to kcpMtu.ifBlank { "1350" },
+                            "tti" to kcpTti.ifBlank { "50" },
+                            "uplinkCapacity" to kcpUp.ifBlank { "5" },
+                            "downlinkCapacity" to kcpDown.ifBlank { "20" },
+                            "congestion" to if (kcpCongest) "true" else "false",
+                            "seed" to kcpSeed,
+                            "header" to kcpHeader,
+                        ).filterValues { it.isNotBlank() }.ifEmpty { null } else null,
+                        headerType = if (network == "kcp" || network == "mkcp") kcpHeader.ifBlank { "none" } else null,)
                     "trojan" -> XrayProfile(name, "trojan", server, portNum, password = password, network = network.ifBlank { "tcp" },
                         security = security.ifBlank { "tls" }, sni = sni.ifBlank { null }, fingerprint = fp.ifBlank { null },
-                        path = path.ifBlank { null }, host = host.ifBlank { null }, unsupportedReason = reason)
+                        path = path.ifBlank { null }, host = host.ifBlank { null }, unsupportedReason = reason,
+                        kcp = if (network == "kcp" || network == "mkcp") linkedMapOf(
+                            "mtu" to kcpMtu.ifBlank { "1350" },
+                            "tti" to kcpTti.ifBlank { "50" },
+                            "uplinkCapacity" to kcpUp.ifBlank { "5" },
+                            "downlinkCapacity" to kcpDown.ifBlank { "20" },
+                            "congestion" to if (kcpCongest) "true" else "false",
+                            "seed" to kcpSeed,
+                            "header" to kcpHeader,
+                        ).filterValues { it.isNotBlank() }.ifEmpty { null } else null,
+                        headerType = if (network == "kcp" || network == "mkcp") kcpHeader.ifBlank { "none" } else null,)
                     "shadowsocks" -> XrayProfile(name, "shadowsocks", server, portNum, method = method, password = password,
                         headerType = ssObfs.ifBlank { null }, host = host.ifBlank { null }?.takeIf { ssObfs.isNotBlank() },
                         unsupportedReason = reason)
@@ -807,6 +896,10 @@ private fun ManualFormDialog(
                     }
                     "naive" -> XrayProfile(name, "naive", server, portNum, username = username.ifBlank { null },
                         password = password.ifBlank { null }, network = "tcp", security = "tls", sni = sni.ifBlank { null })
+                    "shadowtls" -> XrayProfile(name, "shadowtls", server, portNum, password = password.ifBlank { null },
+                        protoVersion = stlsVer.toIntOrNull()?.coerceIn(1, 3) ?: 3, method = method.ifBlank { null },
+                        innerPassword = innerPassword.ifBlank { null }, network = "tcp", security = "tls",
+                        sni = sni.ifBlank { null }, fingerprint = fp.ifBlank { null } ?: "chrome", insecure = insecure)
                     else -> XrayProfile(name, protocol, server, portNum, password = password.ifBlank { null }, username = username.ifBlank { null },
                         unsupportedReason = reason ?: ProtocolSupport.unsupportedReason(protocol))
                 }

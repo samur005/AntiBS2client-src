@@ -234,6 +234,8 @@ private enum class Page {
     TrafficBar,
     // 2.0.12: LAN transfer
     LanSend, LanRecv,
+    // VK/MAX bindings, hash generation and official VPS protocol deploy (Android)
+    DeployProtocols,
 }
 
 /** Pages a detail page may return to when it was opened from them (Per-app is reachable from Settings and Routing). */
@@ -2158,6 +2160,7 @@ private fun SettingsDetail(page: Page, vm: AppViewModel, ui: UiSettings, onBack:
         Page.Hwid -> HwidPage(vm, st, onBack)
         Page.PowerButton -> PowerButtonPage(vm, onBack)
         Page.TrafficBar -> TrafficBarPage(vm, onBack)
+        Page.DeployProtocols -> DeployProtocolsPage(vm, st, onBack)
         else -> SettingsScaffold("Настройки", onBack) { TextButton(onClick = onBack) { Text("Назад") } }
     }
 }

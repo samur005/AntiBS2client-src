@@ -34,6 +34,8 @@ import (
 	"github.com/sagernet/sing-box/protocol/hysteria"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/mixed"
+	"github.com/sagernet/sing-box/protocol/shadowsocks"
+	"github.com/sagernet/sing-box/protocol/shadowtls"
 	"github.com/sagernet/sing-box/protocol/snell"
 	"github.com/sagernet/sing-box/protocol/socks"
 	"github.com/sagernet/sing-box/protocol/ssh"
@@ -41,7 +43,7 @@ import (
 	"github.com/sagernet/sing/common/json"
 )
 
-// Only what AntiBS needs: loopback socks/mixed inbounds, the protocols Xray lacks, plain DNS transports.
+// Only what AntiBS needs: loopback socks/mixed inbounds, the protocols Xray lacks (incl. ShadowTLS and the inner Shadowsocks it detours through), plain DNS transports.
 // (include.Context would pull every protocol/service and roughly double the binary.)
 func boxContext(ctx context.Context) context.Context {
 	in := inbound.NewRegistry()
@@ -58,6 +60,8 @@ func boxContext(ctx context.Context) context.Context {
 	anytls.RegisterOutbound(out)
 	ssh.RegisterOutbound(out)
 	snell.RegisterOutbound(out)
+	shadowsocks.RegisterOutbound(out)
+	shadowtls.RegisterOutbound(out)
 	registerNaive(out)
 
 	dnsReg := dns.NewTransportRegistry()

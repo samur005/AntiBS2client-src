@@ -282,6 +282,8 @@ object PingRoute {
     val UDP = setOf("hysteria", "hysteria2", "hy2", "tuic", "wireguard", "awg", "amneziawg", "juicity", "ikev2", "qwdtt")
     fun isUdp(protocol: String?, network: String?, alpn: String?): Boolean {
         val p = protocol.orEmpty().trim().lowercase()
+        // MASQUE over HTTP/3 is QUIC; only the HTTP/2 carrier is TCP
+        if (p == "masque") return network.orEmpty().lowercase() != "h2"
         return p in UDP || (p == "vless" && network.orEmpty().lowercase() == "xhttp" && alpn.orEmpty().contains("h3")) || network.orEmpty().lowercase() == "quic"
     }
     /** Effective method for the «Тип пинга» setting: "tcp" on a UDP transport becomes "icmp". */

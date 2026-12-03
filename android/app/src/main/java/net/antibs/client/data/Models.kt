@@ -27,7 +27,7 @@ object ProtocolSupport {
     )
 
     /** Protocols dialed by the bundled sing-box 1.14 (libsbx.so) behind a local SOCKS inbound. Snell v4/v5 only (v1–v3, v6 → mihomo). */
-    val SINGBOX_WORKING = setOf("hysteria1", "tuic", "anytls", "ssh", "snell", "naive", "socks4")
+    val SINGBOX_WORKING = setOf("hysteria1", "tuic", "anytls", "ssh", "snell", "naive", "socks4", "shadowtls")
 
     /**
      * 1.0.19: empty — mieru moved to mihomo's mieru v3 outbound (libmhx). The bundled mieru 1.15.1 client (libmieru.so)
@@ -39,7 +39,7 @@ object ProtocolSupport {
      * Protocols dialed by libmhx.so (native/mihomo-lite): mihomo 1.19.34 outbounds (ShadowsocksR, Snell v1–v3 + v6,
      * TrustTunnel, ShadowQUIC) and an HTTP/3 CONNECT client (quic-go http3, as in Exclave).
      */
-    val MIHOMO_WORKING = setOf("ssr", "trusttunnel", "shadowquic", "http3", "amneziawg", "mieru")
+    val MIHOMO_WORKING = setOf("ssr", "trusttunnel", "shadowquic", "http3", "amneziawg", "mieru", "masque")
 
     /** Nothing is blocked in 1.0.6 — every chip in «Создать вручную» has a working engine. */
     val UNSUPPORTED: Map<String, String> = emptyMap()
@@ -156,6 +156,7 @@ object ProtocolSupport {
         ProtocolRow("Hysteria v1", ENGINE_SINGBOX),
         ProtocolRow("TUIC v5", ENGINE_SINGBOX),
         ProtocolRow("AnyTLS", ENGINE_SINGBOX),
+        ProtocolRow("ShadowTLS v1–v3", ENGINE_SINGBOX, "рукопожатие TLS + внутренний Shadowsocks"),
         ProtocolRow("SSH", ENGINE_SINGBOX, "без UDP"),
         ProtocolRow("Snell v4 / v5", ENGINE_SINGBOX),
         ProtocolRow("Snell v6", ENGINE_MIHOMO, "режимы default / unshaped / unsafe-raw"),
@@ -167,6 +168,7 @@ object ProtocolSupport {
         ProtocolRow("ShadowsocksR", ENGINE_MIHOMO),
         ProtocolRow("TrustTunnel", ENGINE_MIHOMO),
         ProtocolRow("ShadowQUIC", ENGINE_MIHOMO),
+        ProtocolRow("MASQUE (CONNECT-IP, WARP)", ENGINE_MIHOMO, "HTTP/3 или HTTP/2"),
         ProtocolRow("AmneziaWG 1.5 / 2.0 / 3.0 / 3.1 (.conf, amneziawg://, vpn://)", ENGINE_MIHOMO),
     )
 }
@@ -185,6 +187,10 @@ data class XrayProfile(
     val username: String? = null,  // socks / http
     val network: String = "tcp",
     val headerType: String? = null,
+    /** mKCP extras: mtu, tti, uplinkCapacity, downlinkCapacity, congestion, readBufferSize, writeBufferSize, seed. Camouflage is [headerType]. */
+    val kcp: Map<String, String>? = null,
+    /** Inner Shadowsocks password when [protocol] is shadowtls and [method] is the SS cipher. */
+    val innerPassword: String? = null,
     val host: String? = null,
     val path: String? = null,
     val serviceName: String? = null,

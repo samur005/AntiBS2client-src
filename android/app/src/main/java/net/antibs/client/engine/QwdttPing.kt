@@ -20,10 +20,10 @@ object QwdttPing {
     /** The VK credential step needs a few seconds on top of the user's ping timeout. */
     fun timeoutFor(pingTimeoutMs: Int): Int = (pingTimeoutMs + 6_000).coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
 
-    fun hashes(profile: QwdttProfile, globalHashes: String): List<String> =
-        profile.hashes.ifBlank { globalHashes }.split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
+    fun hashes(profile: QwdttProfile, globalHashes: String, accountHashes: String = ""): List<String> =
+        profile.hashes.ifBlank { globalHashes }.ifBlank { accountHashes }.split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
 
-    fun args(bin: String, profile: QwdttProfile, hashes: List<String>, deviceId: String, dns: String, obfs: String, turnTcp: Boolean): List<String> {
+    fun args(bin: String, profile: QwdttProfile, hashes: List<String>, deviceId: String, dns: String, obfs: String, turnTcp: Boolean, vkAuth: String = "anonymous"): List<String> {
         val cmd = mutableListOf(
             bin, "-ping-only",
             "-peer", profile.peer,
@@ -31,7 +31,7 @@ object QwdttPing {
             "-password", profile.password,
             "-device-id", deviceId,
             "-captcha-mode", "auto",
-            "-vk-auth", "anonymous",
+            "-vk-auth", if (vkAuth == "account") "account" else "anonymous",
             "-vk-anon-path", "vkcalls",
             "-go-dns", dns,
             "-obfs", obfs,
@@ -44,6 +44,7 @@ object QwdttPing {
         data class Ok(val ms: Long) : Line()
         data class Error(val message: String) : Line()
         data object Captcha : Line()
+        data class AuthRequired(val hash: String) : Line()
         data object Other : Line()
     }
 
@@ -54,6 +55,7 @@ object QwdttPing {
                 ?.let { Line.Ok(it) } ?: Line.Error("bad result")
             line.startsWith("PING_ERROR|") -> Line.Error(line.removePrefix("PING_ERROR|").take(200))
             line.startsWith("CAPTCHA_SOLVE|") -> Line.Captcha
+            line.startsWith("VK_AUTH_REQUIRED|") -> Line.AuthRequired(line.removePrefix("VK_AUTH_REQUIRED|").trim())
             else -> Line.Other
         }
     }
@@ -61,7 +63,7 @@ object QwdttPing {
     /** -1 = failed / timed out, -2 = not applicable (no hashes / password), otherwise ms. Blocking. */
     @SuppressLint("HardwareIds")
     fun run(ctx: Context, profile: QwdttProfile, globalHashes: String, dns: String, obfs: String, turnTcp: Boolean, timeoutMs: Int): Long {
-        val hs = hashes(profile, globalHashes)
+        val hs = hashes(profile, globalHashes, try { net.antibs.client.vk.VkAccountStore.get(ctx).hashListRaw() } catch (_: Exception) { "" })
         if (hs.isEmpty() || profile.password.isBlank() || profile.peer.isBlank()) return -2L
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libqwdtt.so")
         if (!bin.exists()) return -2L
