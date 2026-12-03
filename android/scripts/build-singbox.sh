@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the sing-box runner (native/singbox-lite, sing-box v1.14.4) as a PIE executable named libsbx.so
 # so Android extracts it to nativeLibraryDir (exec allowed there), like libqwdtt.so.
-# Protocols: hysteria(1), hysteria2, tuic (with_quic), anytls, ssh, snell (core), naive (with_naive_outbound, cronet).
+# Protocols: hysteria(1), hysteria2, tuic (with_quic), anytls, ssh, snell (core), shadowtls + inner shadowsocks, naive (with_naive_outbound, cronet).
 # Also builds tools/sbx (linux/amd64, no naive) for config-check tests.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

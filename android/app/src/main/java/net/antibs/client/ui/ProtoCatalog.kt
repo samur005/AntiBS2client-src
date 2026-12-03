@@ -33,6 +33,7 @@ object ProtoCatalog {
         )),
         Group("Другие", Family.OTHER, listOf(
             Item("AnyTLS", "anytls", "TLS", "AT", Family.OTHER),
+            Item("ShadowTLS", "shadowtls", "TLS + внутренний SS", "ST", Family.OTHER),
             Item("Naive", "naive", "HTTP/2 · QUIC", "NV", Family.OTHER),
             Item("SSH", "ssh", "Туннель", "SH", Family.OTHER),
             Item("Snell", "snell", "Surge", "SN", Family.OTHER),

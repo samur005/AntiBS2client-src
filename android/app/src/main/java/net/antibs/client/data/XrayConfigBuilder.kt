@@ -287,7 +287,7 @@ object XrayConfigBuilder {
         val network = when {
             p.protocol == "hysteria" -> "hysteria"
             p.protocol == "shadowsocks" && p.headerType != "http" -> "tcp"
-            else -> p.network
+            else -> if (p.network == "mkcp") "kcp" else p.network
         }
         put("network", network)
         var sniFromTransport: String? = null
@@ -350,7 +350,24 @@ object XrayConfigBuilder {
                 put("mode", "stream-one")
                 sniFromTransport = csv(p.host).firstOrNull()
             }
-            "kcp" -> putJsonObject("kcpSettings") { }
+            "kcp", "mkcp" -> putJsonObject("kcpSettings") {
+                val m = p.kcp.orEmpty()
+                fun n(key: String, def: Int, range: IntRange? = null): Int {
+                    val v = m[key]?.toIntOrNull() ?: def
+                    return if (range != null) v.coerceIn(range) else v
+                }
+                put("mtu", n("mtu", 1350, 576..1500))
+                put("tti", n("tti", 50, 10..100))
+                put("uplinkCapacity", n("uplinkCapacity", 5, 1..1000))
+                put("downlinkCapacity", n("downlinkCapacity", 20, 1..1000))
+                put("congestion", m["congestion"] == "true" || m["congestion"] == "1")
+                put("readBufferSize", n("readBufferSize", 2, 1..32))
+                put("writeBufferSize", n("writeBufferSize", 2, 1..32))
+                putJsonObject("header") {
+                    put("type", (p.headerType?.ifBlank { null } ?: m["header"] ?: "none"))
+                }
+                (m["seed"] ?: "").ifBlank { null }?.let { put("seed", it) }
+            }
             "hysteria" -> {
                 putJsonObject("hysteriaSettings") {
                     put("version", 2)

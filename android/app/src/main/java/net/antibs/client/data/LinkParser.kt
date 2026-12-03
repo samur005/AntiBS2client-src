@@ -41,6 +41,18 @@ object LinkParser {
         return String(out.toByteArray(), StandardCharsets.UTF_8)
     }
 
+    fun pctEncode(s: String): String {
+        val bytes = s.toByteArray(StandardCharsets.UTF_8)
+        val sb = StringBuilder(bytes.size)
+        for (b in bytes) {
+            val c = b.toInt() and 0xFF
+            val ch = c.toChar()
+            if (ch.isLetterOrDigit() || ch in "-._~") sb.append(ch)
+            else sb.append('%').append("%02X".format(c))
+        }
+        return sb.toString()
+    }
+
     /** Lenient base64 (standard or URL-safe, with or without padding / line breaks). */
     fun b64Decode(input: String): String? {
         val s = input.trim().replace("\r", "").replace("\n", "").replace(" ", "")
@@ -150,6 +162,7 @@ object LinkParser {
             lower.startsWith("vless://") -> parseVless(link)
             lower.startsWith("vmess://") -> parseVmess(link)
             lower.startsWith("ss://") -> parseShadowsocks(link)
+            lower.startsWith("shadowtls://") || lower.startsWith("shadow-tls://") -> parseShadowTls(link)
             lower.startsWith("trojan://") -> parseTrojan(link)
             lower.startsWith("wireguard://") || lower.startsWith("wg://") -> parseWireguard(link)
             lower.startsWith("hy2://") || lower.startsWith("hysteria2://") -> parseHysteria2(link)
@@ -190,6 +203,8 @@ object LinkParser {
         null, "", "raw" -> "tcp"
         "splithttp" -> "xhttp"
         "http", "h2" -> "h2"
+        "mkcp", "kcp" -> "kcp"
+        "websocket" -> "ws"
         else -> s.lowercase()
     }
 
@@ -216,6 +231,7 @@ object LinkParser {
             spiderX = q["spx"]?.ifEmpty { null },
             insecure = boolParam(q),
             flow = q["flow"]?.ifEmpty { null } ?: base.flow,
+            kcp = if (network == "kcp") KcpSettings.fromQuery(q) else base.kcp,
         )
     }
 
@@ -257,6 +273,24 @@ object LinkParser {
             if (plugin != null && plugin.contains("obfs=http")) {
                 val kv = plugin.split(';').mapNotNull { s -> s.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
                 prof = prof.copy(headerType = "http", host = kv["obfs-host"], path = kv["path"])
+            }
+            if (plugin != null && (plugin.contains("shadow-tls") || plugin.contains("shadowtls"))) {
+                val kv = plugin.split(';').mapNotNull { s ->
+                    val parts = s.split('=', limit = 2)
+                    if (parts.size == 2) parts[0].trim() to parts[1].trim() else null
+                }.toMap()
+                val ver = kv["version"]?.toIntOrNull()?.coerceIn(1, 3) ?: 3
+                return prof.copy(
+                    protocol = "shadowtls",
+                    password = kv["password"] ?: kv["passwd"],
+                    protoVersion = ver,
+                    method = method.lowercase(),
+                    innerPassword = password,
+                    network = "tcp",
+                    security = "tls",
+                    sni = kv["host"] ?: kv["sni"] ?: kv["servername"],
+                    fingerprint = kv["fingerprint"] ?: kv["fp"] ?: "chrome",
+                )
             }
             return prof
         }
@@ -304,7 +338,13 @@ object LinkParser {
         return XrayProfile(
             remarks = s("ps") ?: add, protocol = "vmess", server = add, port = port, id = id,
             method = s("scy") ?: "auto", network = net,
-            headerType = if (net == "tcp") type else null,
+            headerType = if (net == "tcp" || net == "kcp") type else null,
+            kcp = if (net == "kcp") KcpSettings.fromQuery(listOfNotNull(
+                s("seed")?.let { "seed" to it },
+                s("mtu")?.let { "mtu" to it },
+                s("tti")?.let { "tti" to it },
+                type?.let { "headerType" to it },
+            ).toMap()) else null,
             host = s("host"), path = s("path"),
             serviceName = if (net == "grpc") s("path") else null,
             authority = if (net == "grpc") s("host") else null,
@@ -724,12 +764,51 @@ object LinkParser {
 
     /** A single Xray outbound or a full config object. */
     fun parseCustomJson(text: String): XrayProfile? {
-        val el = try { json.parseToJsonElement(text.trim()) } catch (_: Exception) { return null }
+        val raw = text.trim()
+        if (SingBoxImport.looksLike(raw)) {
+            val ps = SingBoxImport.profiles(raw)
+            if (ps.size == 1) return ps.first()
+        }
+        val el = try { json.parseToJsonElement(raw) } catch (_: Exception) { return null }
         if (el !is JsonObject) return null
         if (!el.containsKey("protocol") && !el.containsKey("outbounds")) return null
         fun s(k: String) = el[k]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
         val name = s("remarks") ?: s("tag") ?: "Свой JSON"
-        return XrayProfile(remarks = name, protocol = "custom", server = "", port = 0, customJson = text.trim(), network = "tcp")
+        return XrayProfile(remarks = name, protocol = "custom", server = "", port = 0, customJson = raw, network = "tcp")
+    }
+
+    fun parseShadowTls(link: String): XrayProfile? {
+        val p = split(link) ?: return null
+        if (p.port <= 0 || p.host.isEmpty()) return null
+        val q = p.query
+        val handshake = p.userInfo?.let { pctDecode(it) }?.ifBlank { null }
+        val ver = (q["version"] ?: q["v"])?.toIntOrNull()?.coerceIn(1, 3) ?: 3
+        if (ver >= 2 && handshake.isNullOrEmpty()) return null
+        val method = (q["method"] ?: q["cipher"])?.ifBlank { null }
+        val inner = (q["innerPassword"] ?: q["inner-password"] ?: q["ss-password"] ?: q["password"])?.let { pctDecode(it) }?.ifBlank { null }
+        return XrayProfile(
+            remarks = p.fragment.ifEmpty { p.host }, protocol = "shadowtls", server = p.host, port = p.port,
+            password = handshake, protoVersion = ver, method = method, innerPassword = inner,
+            network = "tcp", security = "tls",
+            sni = (q["sni"] ?: q["host"] ?: q["peer"])?.ifEmpty { null },
+            fingerprint = (q["fp"] ?: q["fingerprint"])?.ifEmpty { null } ?: "chrome",
+            insecure = boolParam(q),
+        )
+    }
+
+    /** Share-link for a ShadowTLS profile (handshake password in the userinfo, inner SS in the query). */
+    fun shareShadowTls(p: XrayProfile): String {
+        require(p.protocol == "shadowtls")
+        val q = ArrayList<String>()
+        q.add("version=${p.protoVersion ?: 3}")
+        p.sni?.let { q.add("sni=${pctEncode(it)}") }
+        p.fingerprint?.let { q.add("fp=${pctEncode(it)}") }
+        p.method?.let { q.add("method=${pctEncode(it)}") }
+        p.innerPassword?.let { q.add("innerPassword=${pctEncode(it)}") }
+        if (p.insecure) q.add("insecure=1")
+        val user = pctEncode(p.password.orEmpty())
+        val frag = if (p.remarks.isNotEmpty()) "#${pctEncode(p.remarks)}" else ""
+        return "shadowtls://$user@${p.server}:${p.port}?${q.joinToString("&")}$frag"
     }
 
     /** mierus://user:pass@host?profile=NAME&mtu=1400&multiplexing=MULTIPLEXING_LOW&port=20100&protocol=TCP#NAME */

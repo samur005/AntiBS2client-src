@@ -7,7 +7,7 @@ import org.junit.Test
 class ProtoCatalogTest {
     // exactly what the 1.0.24 chip list offered
     private val offered = listOf("vless", "vmess", "trojan", "shadowsocks", "hysteria", "hysteria1", "tuic", "wireguard",
-        "anytls", "socks", "http", "https", "http3", "ssh", "snell", "naive", "mieru", "socks4", "ssr", "trusttunnel",
+        "anytls", "shadowtls", "socks", "http", "https", "http3", "ssh", "snell", "naive", "mieru", "socks4", "ssr", "trusttunnel",
         "shadowquic", "chain", "balancer", "custom",
         // 1.0.26: supported by import/engines, now creatable by hand too
         "amneziawg", "qwdtt", "amneziakey",

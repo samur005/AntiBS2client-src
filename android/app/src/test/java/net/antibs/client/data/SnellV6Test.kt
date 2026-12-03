@@ -125,11 +125,12 @@ class SnellV6Test {
         assertEquals("2001:db8::1", v4.server); assertEquals("http", v4.headerType); assertEquals("www.example.com", v4.host)
 
         val sub = SubscriptionParser.parse(yaml, "sub1")!!
-        assertEquals(3, sub.servers.size)
-        assertEquals(setOf("Snell v6", "snell-v3", "snell-v4"), sub.servers.map { it.name }.toSet())
-        assertEquals(3, sub.servers.map { it.id }.toSet().size)
+        assertEquals(4, sub.servers.size)
+        assertEquals(setOf("Snell v6", "snell-v3", "snell-v4", "vless-x"), sub.servers.map { it.name }.toSet())
+        assertEquals(4, sub.servers.map { it.id }.toSet().size)
         val pasted = ImportText.classify(yaml) as ImportOutcome.Servers
-        assertEquals(3, pasted.entries.size)
+        assertEquals(4, pasted.entries.size)
+        assertEquals("vless", pasted.entries.first { it.name == "vless-x" }.xray!!.protocol)
     }
 
     @Test fun clashYamlInlineList() {

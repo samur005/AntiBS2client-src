@@ -75,7 +75,7 @@ object Format {
         "vless" -> "VLESS"; "vmess" -> "VMess"; "shadowsocks" -> "Shadowsocks"; "trojan" -> "Trojan"
         "wireguard" -> "WireGuard"; "hysteria" -> "Hysteria2"; "hysteria1" -> "Hysteria"
         "socks" -> "SOCKS5"; "http" -> "HTTP"; "https" -> "HTTPS"; "http3" -> "HTTP/3"
-        "tuic" -> "TUIC"; "anytls" -> "AnyTLS"
+        "tuic" -> "TUIC"; "anytls" -> "AnyTLS"; "shadowtls" -> "ShadowTLS"
         "ssh" -> "SSH"; "snell" -> "Snell"; "naive" -> "Naive"; "mieru" -> "Mieru"
         "socks4" -> "SOCKS4"; "ssr" -> "ShadowsocksR"; "trusttunnel" -> "TrustTunnel"; "shadowquic" -> "ShadowQUIC"
         "amneziawg" -> "AmneziaWG"; "qwdtt" -> "qWDTT"; "amneziakey" -> "Amnezia (vpn://)"
