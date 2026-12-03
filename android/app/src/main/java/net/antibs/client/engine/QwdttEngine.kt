@@ -34,36 +34,26 @@ class QwdttEngine(
     private var stdin: OutputStreamWriter? = null
     @Volatile private var stopped = false
 
-    fun hashes(): List<String> = (profile.hashes.ifBlank { globalHashes })
-        .split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
+    fun hashes(): List<String> = hashesOf(profile, globalHashes)
+
+    fun accountAuth(): Boolean {
+        val acc = net.antibs.client.vk.VkAccountStore.get(ctx).snapshot()
+        return acc != null && !acc.expired(System.currentTimeMillis()) && !net.antibs.client.vk.VkAccountStore.get(ctx).token().isNullOrBlank()
+    }
 
     @SuppressLint("HardwareIds")
     fun start() {
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libqwdtt.so")
         if (!bin.exists()) throw IllegalStateException("qWDTT binary missing: ${bin.absolutePath}")
         val hs = hashes()
-        if (hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: укажите их в Настройках → qWDTT")
+        if (hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: укажите их в Настройках → Деплой протоколов")
         if (profile.password.isBlank()) throw IllegalStateException("В профиле qWDTT нет пароля")
         writeCaptchaProfile()
         val deviceId = android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
-        val maxWorkers = hs.size * 9 * 3
-        val cmd = mutableListOf(
-            bin.absolutePath,
-            "-peer", profile.peer,
-            "-vk", hs.joinToString(","),
-            "-n", profile.workers.coerceIn(1, maxWorkers).toString(),
-            "-listen", "127.0.0.1:${profile.port}",
-            "-device-id", deviceId,
-            "-password", profile.password,
-            "-captcha-mode", "auto",
-            "-vk-auth", "anonymous",
-            "-vk-anon-path", "vkcalls",
-            "-go-dns", dns,
-            "-obfs", obfs,
-            "-mode", "vpn",
-        )
-        if (turnTcp) cmd.add("-turn-tcp")
-        VpnState.log("[qWDTT] запуск: peer=${profile.peer} hashes=${hs.size} workers=${profile.workers} port=${profile.port}")
+        val account = accountAuth()
+        val workers = workersFor(profile.workers, hs.size, account)
+        val cmd = commandArgs(bin.absolutePath, profile.peer, hs, workers, profile.port, deviceId, profile.password, dns, obfs, turnTcp, account)
+        VpnState.log("[qWDTT] запуск: peer=${profile.peer} hashes=${hs.size} workers=$workers port=${profile.port} auth=${if (account) "account" else "anonymous"}")
         val pb = ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = ctx.applicationInfo.nativeLibraryDir
         val p = pb.start()
@@ -95,6 +85,11 @@ class QwdttEngine(
                         VpnState.log("[qWDTT] VK запросил капчу — откройте уведомление/приложение, чтобы решить")
                         if (uri.isNotEmpty()) { VpnState.setCaptcha(uri); notifyCaptcha(uri) } else submitCaptcha("error:no uri")
                     }
+                    line.startsWith("VK_AUTH_REQUIRED|") -> {
+                        val hash = line.removePrefix("VK_AUTH_REQUIRED|").trim()
+                        VpnState.log("[qWDTT] запрошены учётные данные аккаунта VK для TURN")
+                        thread(name = "qwdtt-vk-turn", isDaemon = true) { supplyAccountTurn(hash) }
+                    }
                     line.contains("FATAL_AUTH") -> { VpnState.log(line); onFatal("qWDTT: ошибка авторизации (пароль/срок/устройство)") }
                     else -> if (!line.contains("STATS|") && line.isNotBlank()) VpnState.log("[qWDTT] ${line.take(300)}")
                 }
@@ -120,6 +115,18 @@ class QwdttEngine(
             nm.notify(7, n)
             try { ctx.startActivity(i) } catch (_: Exception) {}
         } catch (_: Exception) {}
+    }
+
+    private fun supplyAccountTurn(hash: String) {
+        try {
+            val creds = net.antibs.client.vk.VkAccountTurn.join(ctx, hash)
+            val line = net.antibs.client.vk.VkAccountTurn.encodeStdin(hash, creds)
+            stdin?.apply { write(line + "\n"); flush() }
+            VpnState.log("[qWDTT] учётные данные TURN переданы клиенту")
+        } catch (e: Exception) {
+            try { stdin?.apply { write("TURN_CREDS|error:join\n"); flush() } } catch (_: Exception) {}
+            VpnState.log("[qWDTT] не удалось получить TURN по аккаунту VK: ${net.antibs.client.vk.VkAccountTurn.scrub(e.message.orEmpty())}")
+        }
     }
 
     fun submitCaptcha(result: String) {
@@ -172,5 +179,47 @@ class QwdttEngine(
 
     companion object {
         @Volatile var current: QwdttEngine? = null
+
+        fun hashesOf(profile: net.antibs.client.data.QwdttProfile, globalHashes: String): List<String> =
+            (profile.hashes.ifBlank { globalHashes })
+                .split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
+
+        fun workersFor(requested: Int, hashCount: Int, account: Boolean): Int {
+            val maxAnonymous = (hashCount.coerceAtLeast(1) * 9 * 3).coerceAtLeast(1)
+            val max = if (account) 4 else maxAnonymous
+            return requested.coerceIn(1, max)
+        }
+
+        fun commandArgs(
+            bin: String,
+            peer: String,
+            hashes: List<String>,
+            workers: Int,
+            port: Int,
+            deviceId: String,
+            password: String,
+            dns: String,
+            obfs: String,
+            turnTcp: Boolean,
+            account: Boolean,
+        ): List<String> {
+            val cmd = mutableListOf(
+                bin,
+                "-peer", peer,
+                "-vk", hashes.joinToString(","),
+                "-n", workers.toString(),
+                "-listen", "127.0.0.1:$port",
+                "-device-id", deviceId,
+                "-password", password,
+                "-captcha-mode", "auto",
+                "-vk-auth", if (account) "account" else "anonymous",
+                "-vk-anon-path", "vkcalls",
+                "-go-dns", dns,
+                "-obfs", obfs,
+                "-mode", "vpn",
+            )
+            if (turnTcp) cmd.add("-turn-tcp")
+            return cmd
+        }
     }
 }
