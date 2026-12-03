@@ -23,7 +23,7 @@ object QwdttPing {
     fun hashes(profile: QwdttProfile, globalHashes: String): List<String> =
         profile.hashes.ifBlank { globalHashes }.split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
 
-    fun args(bin: String, profile: QwdttProfile, hashes: List<String>, deviceId: String, dns: String, obfs: String, turnTcp: Boolean): List<String> {
+    fun args(bin: String, profile: QwdttProfile, hashes: List<String>, deviceId: String, dns: String, obfs: String, turnTcp: Boolean, vkAuth: String = "anonymous"): List<String> {
         val cmd = mutableListOf(
             bin, "-ping-only",
             "-peer", profile.peer,
@@ -31,7 +31,7 @@ object QwdttPing {
             "-password", profile.password,
             "-device-id", deviceId,
             "-captcha-mode", "auto",
-            "-vk-auth", "anonymous",
+            "-vk-auth", if (vkAuth == "account") "account" else "anonymous",
             "-vk-anon-path", "vkcalls",
             "-go-dns", dns,
             "-obfs", obfs,
@@ -44,6 +44,7 @@ object QwdttPing {
         data class Ok(val ms: Long) : Line()
         data class Error(val message: String) : Line()
         data object Captcha : Line()
+        data class AuthRequired(val hash: String) : Line()
         data object Other : Line()
     }
 
@@ -54,6 +55,7 @@ object QwdttPing {
                 ?.let { Line.Ok(it) } ?: Line.Error("bad result")
             line.startsWith("PING_ERROR|") -> Line.Error(line.removePrefix("PING_ERROR|").take(200))
             line.startsWith("CAPTCHA_SOLVE|") -> Line.Captcha
+            line.startsWith("VK_AUTH_REQUIRED|") -> Line.AuthRequired(line.removePrefix("VK_AUTH_REQUIRED|").trim())
             else -> Line.Other
         }
     }

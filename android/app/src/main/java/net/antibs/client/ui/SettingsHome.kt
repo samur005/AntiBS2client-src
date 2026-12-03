@@ -163,6 +163,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                             if (a.autoConnectOnLaunch) "Подключение при запуске" else null,
                             if (a.tunnelBindBlock) "Блокировка обхода" else null).joinToString(" · ").ifEmpty { "Работа в фоне, защита" }) { open("Vpn") }
                         NavRow("Ядра и протоколы", "Xray ${BuildConfig.XRAY_VERSION} · ${if (st.xrayTun) "Xray TUN" else "hev-tunnel"} · qWDTT") { open("SetCores") }
+                        NavRow("Деплой протоколов", subtitle = "Серверы на VPS, привязка VK и MAX, хеши") { open("DeployProtocols") }
                         NavRow("Сеть и DNS", listOfNotNull("MTU ${a.tunMtu}", if (a.localDns) "локальный DNS" else null, if (st.bypassLan) "обход LAN" else null).joinToString(" · ")) { open("SetNet") }
                         SwitchNavRow("Использовать фрагментирование", "Дробить TLS ClientHello к серверу — обход DPI · ${a.fragPackets} · ${a.fragLength} · ${a.fragDelay} мс",
                             ui.fragmentation, { vm.setFragmentation(it) }) { open("Fragment") }
@@ -394,6 +395,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         NavRow("DNS для qWDTT", when (st.qwdttDns) { "cloudflare" -> "Cloudflare"; "google" -> "Google"; else -> "Яндекс" }, dropdown = true) { dialog = "qdns" }
                         NavRow("Обфускация", if (st.qwdttObfs == "video") "video" else "audio", dropdown = true) { dialog = "qobfs" }
                         SwitchRow("TURN по TCP", st.qwdttTurnTcp) { vm.setQwdtt(turnTcp = it) }
+                        NavRow("Деплой протоколов", subtitle = "VK / MAX, хеши, установка на VPS") { open("DeployProtocols") }
                     }
                     SettingsCard("Протоколы") {
                         NavRow("Поддерживаемые протоколы", "${ProtocolSupport.MATRIX.size} · VLESS, VMess, Trojan, SS, Hysteria2, TUIC, WireGuard, OpenVPN, OpenConnect, olcRTC…") { open("Protocols") }
