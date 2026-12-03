@@ -88,4 +88,37 @@ class VkRelayLogicTest {
         assertTrue(line.startsWith("TURN_CREDS|synthhashfixture1|"))
         assertFalse(VkAccountTurn.scrub("token uumk4Qa9xxxxYYYYZZZZabcd").contains("uumk4Qa9xxxxYYYYZZZZabcd"))
     }
+
+    @Test fun loginStartUrlFallsBackAfterUnknownMethod() {
+        assertEquals("https://m.vk.ru/login", VkOAuth.loginStartUrl(0))
+        assertEquals("https://m.vk.ru/", VkOAuth.loginStartUrl(1))
+        assertEquals("https://vk.ru/login", VkOAuth.loginStartUrl(2))
+        assertFalse(VkOAuth.usesDesktopUserAgent(0))
+        assertFalse(VkOAuth.usesDesktopUserAgent(1))
+        assertTrue(VkOAuth.usesDesktopUserAgent(2))
+        assertTrue(VkOAuth.desktopUserAgent().contains("Windows NT 10.0"))
+        assertTrue(VkOAuth.isUnknownMethodError("Ошибка\nUnknown method passed [3]"))
+        assertTrue(VkOAuth.isUnknownMethodError("unknown method"))
+        assertFalse(VkOAuth.isUnknownMethodError("Вход в vk.com"))
+        assertEquals(3, VkOAuth.LOGIN_ROUTE_COUNT)
+        assertFalse(VkOAuth.AUTH_HEADERS["Accept-Language"].isNullOrBlank())
+        val url = VkOAuth.authorizeUrl("state-1")
+        assertFalse("oauth authorize is not the first login page", url.contains("m.vk.ru/login"))
+    }
+
+    @Test fun sessionLoginCompleteRequiresSidAndNotLoginPage() {
+        val sid = "remixsid=synthsidfixture1; remixlang=3"
+        assertEquals("synthsidfixture1", VkOAuth.remixSidFromCookieHeader(sid))
+        assertNull(VkOAuth.remixSidFromCookieHeader("remixlang=3"))
+        assertNull(VkOAuth.remixSidFromCookieHeader("remixsid=short"))
+        assertTrue(VkOAuth.isLoginPage("https://m.vk.ru/login"))
+        assertTrue(VkOAuth.isLoginPage("https://id.vk.ru/auth?app=1"))
+        assertTrue(VkOAuth.isLoginPage("https://oauth.vk.ru/authorize?client_id=6287487"))
+        assertFalse(VkOAuth.isLoginPage("https://m.vk.ru/feed"))
+        assertFalse(VkOAuth.sessionLoginComplete("https://m.vk.ru/login", sid))
+        assertFalse(VkOAuth.sessionLoginComplete("https://m.vk.ru/feed", "remixlang=3"))
+        assertFalse(VkOAuth.sessionLoginComplete("https://evil.example/", sid))
+        assertTrue(VkOAuth.sessionLoginComplete("https://m.vk.ru/feed", sid))
+        assertFalse(VkOAuth.sessionLoginComplete("https://oauth.vk.ru/blank.html#access_token=SYNTH", sid))
+    }
 }
