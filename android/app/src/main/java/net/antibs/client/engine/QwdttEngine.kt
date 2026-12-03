@@ -34,7 +34,29 @@ class QwdttEngine(
     private var stdin: OutputStreamWriter? = null
     @Volatile private var stopped = false
 
-    fun hashes(): List<String> = hashesOf(profile, globalHashes)
+    /**
+     * Hashes for this launch: link → Settings (global) → hashes saved with the linked VK account.
+     * Subscriptions from the panel carry no `hashes` when the panel has none; with a linked account we
+     * then create one call ourselves instead of failing.
+     */
+    fun hashes(): List<String> {
+        val own = hashesOf(profile, globalHashes)
+        if (own.isNotEmpty()) return own
+        val store = net.antibs.client.vk.VkAccountStore.get(ctx)
+        val saved = hashesOf(profile, globalHashes, store.hashListRaw())
+        if (saved.isNotEmpty()) return saved
+        if (!accountAuth()) return emptyList()
+        return try {
+            val token = store.token() ?: return emptyList()
+            val h = net.antibs.client.vk.VkAccountTurn.generateHash(token)
+            store.addHash(h)
+            VpnState.log("[qWDTT] в профиле нет VK-хеша — создан звонок через привязанный аккаунт")
+            listOf(h.hash)
+        } catch (e: Exception) {
+            VpnState.log("[qWDTT] не удалось создать хеш через аккаунт VK: ${net.antibs.client.vk.VkAccountTurn.scrub(e.message.orEmpty())}")
+            emptyList()
+        }
+    }
 
     fun accountAuth(): Boolean {
         val acc = net.antibs.client.vk.VkAccountStore.get(ctx).snapshot()
@@ -46,7 +68,7 @@ class QwdttEngine(
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libqwdtt.so")
         if (!bin.exists()) throw IllegalStateException("qWDTT binary missing: ${bin.absolutePath}")
         val hs = hashes()
-        if (hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: укажите их в Настройках → Деплой протоколов")
+        if (hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: в подписке их нет. Войдите в VK в Настройки → Деплой протоколов (хеш создастся сам) или укажите хеши вручную")
         if (profile.password.isBlank()) throw IllegalStateException("В профиле qWDTT нет пароля")
         writeCaptchaProfile()
         val deviceId = android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
@@ -180,8 +202,8 @@ class QwdttEngine(
     companion object {
         @Volatile var current: QwdttEngine? = null
 
-        fun hashesOf(profile: net.antibs.client.data.QwdttProfile, globalHashes: String): List<String> =
-            (profile.hashes.ifBlank { globalHashes })
+        fun hashesOf(profile: net.antibs.client.data.QwdttProfile, globalHashes: String, accountHashes: String = ""): List<String> =
+            (profile.hashes.ifBlank { globalHashes }.ifBlank { accountHashes })
                 .split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
 
         fun workersFor(requested: Int, hashCount: Int, account: Boolean): Int {
