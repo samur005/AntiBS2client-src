@@ -563,7 +563,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun setQwdtt(vkHashes: String? = null, dns: String? = null, obfs: String? = null, turnTcp: Boolean? = null,
                  auth: String? = null, workers: Int? = null, dnsCustom: String? = null) = push {
+        val o = net.antibs.client.engine.QwdttOptions
+        val vkRemember = if (auth != null && o.normalizeAuth(auth) != o.AUTH_MAX) o.normalizeAuth(auth) else it.qwdttVkAuth
         it.copy(
+            qwdttVkAuth = vkRemember,
             vkHashes = vkHashes ?: it.vkHashes,
             qwdttDns = dns ?: it.qwdttDns,
             qwdttObfs = obfs ?: it.qwdttObfs,

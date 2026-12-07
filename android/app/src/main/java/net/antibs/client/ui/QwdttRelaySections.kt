@@ -83,21 +83,24 @@ internal fun QwdttAccountRows(vm: AppViewModel, st: AppState) {
     fun openVk() = vkLogin.launch(Intent(ctx, VkAuthActivity::class.java))
     fun openMax() = maxLogin.launch(Intent(ctx, MaxAuthActivity::class.java))
 
-    val vkNeeded = if (auth == QwdttOptions.AUTH_ACCOUNT) " · нужен для режима «VK аккаунт»" else ""
-    if (vk?.bound == true) {
-        val exp = if (vk.expired(System.currentTimeMillis())) " · срок токена истёк" else ""
-        NavRow("Аккаунт VK", "id ${vk.userId}$exp", subtitle = "Привязан. Изменить или отвязать") { dialog = "vkedit" }
+    val service = QwdttOptions.serviceOf(auth)
+    if (service == QwdttOptions.SERVICE_VK) {
+        val vkNeeded = if (auth == QwdttOptions.AUTH_ACCOUNT) " · нужен для режима «VK аккаунт»" else ""
+        if (vk?.bound == true) {
+            val exp = if (vk.expired(System.currentTimeMillis())) " · срок токена истёк" else ""
+            NavRow("Аккаунт VK", "id ${vk.userId}$exp", subtitle = "Привязан. Изменить или отвязать") { dialog = "vkedit" }
+        } else {
+            NavRow("Аккаунт VK", "Войти", subtitle = "Вход в VK в приложении: хеши звонков и режим «VK аккаунт»$vkNeeded") { openVk() }
+        }
     } else {
-        NavRow("Аккаунт VK", "Войти", subtitle = "Вход в VK в приложении: хеши звонков и режим «VK аккаунт»$vkNeeded") { openVk() }
-    }
-    val maxNeeded = auth == QwdttOptions.AUTH_MAX
-    when {
-        max.bound && max.ready -> NavRow("Аккаунт MAX", max.groupId.ifBlank { "вход выполнен" },
-            subtitle = "Сессия и устройство сохранены${if (maxNeeded) " · используется для TURN" else ""}. Изменить или выйти") { dialog = "maxedit" }
-        max.bound -> NavRow("Аккаунт MAX", "Войти снова",
-            subtitle = if (max.expired) "MAX отклонил сессию — войдите заново" else "Нужен повторный вход: не сохранён __oneme_device_id") { openMax() }
-        else -> NavRow("Аккаунт MAX", "Войти",
-            subtitle = if (maxNeeded) "Нужен для режима «MAX»: вход на web.max.ru по номеру и SMS-коду" else "Вход на web.max.ru в приложении; токен хранится только на устройстве") { openMax() }
+        when {
+            max.bound && max.ready -> NavRow("Аккаунт MAX", max.groupId.ifBlank { "вход выполнен" },
+                subtitle = "Сессия и устройство сохранены · используется для TURN. Изменить или выйти") { dialog = "maxedit" }
+            max.bound -> NavRow("Аккаунт MAX", "Войти снова",
+                subtitle = if (max.expired) "MAX отклонил сессию — войдите заново" else "Нужен повторный вход: не сохранён __oneme_device_id") { openMax() }
+            else -> NavRow("Аккаунт MAX", "Войти",
+                subtitle = "Нужен для сервиса «MAX»: вход на web.max.ru по номеру и SMS-коду") { openMax() }
+        }
     }
 
     when (dialog) {
@@ -180,7 +183,7 @@ internal fun QwdttHashesCard(vm: AppViewModel, st: AppState) {
         results.clear()
         checkNote = ""
         if (auth == QwdttOptions.AUTH_MAX) {
-            checkNote = "Режим «MAX» не использует хеши звонков — проверяем, что сессия MAX выдаёт TURN."
+            checkNote = "Проверяем, что сессия MAX выдаёт TURN."
         } else if (list.isEmpty()) {
             checkNote = "Нет хешей для проверки"
             return
@@ -202,119 +205,142 @@ internal fun QwdttHashesCard(vm: AppViewModel, st: AppState) {
             }
             checking = false
             val ok = results.count { it.status == QwdttHashCheck.Status.OK }
-            vm.message("Проверка хешей: рабочих $ok из ${results.size}")
+            vm.message(if (auth == QwdttOptions.AUTH_MAX) results.lastOrNull()?.let { "Проверка MAX: ${it.label}" } ?: "Проверка MAX завершена"
+                else "Проверка хешей: рабочих $ok из ${results.size}")
         }
     }
 
-    SettingsCard("VK-хеши qWDTT") {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            OutlinedTextField(hashes, { hashes = it }, label = { Text("VK-хеши, если их нет в подписке") }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { vm.setQwdtt(vkHashes = hashes) }) { Text("Сохранить хеши") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { runCheck() }, enabled = !checking) { Text(if (checking) "Проверка…" else "Проверить хеши") }
-            }
-            when (auth) {
-                QwdttOptions.AUTH_ACCOUNT -> {
+    val isMax = QwdttOptions.serviceOf(auth) == QwdttOptions.SERVICE_MAX
+    if (isMax) {
+        SettingsCard("Проверка MAX") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text("Сервис «MAX» сам создаёт звонок в MAX — VK-хеши не используются и не показываются.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { runCheck() }, enabled = !checking) { Text(if (checking) "Проверка…" else "Проверить MAX") }
+                if (checking) {
                     Spacer(Modifier.height(6.dp))
-                    OutlinedButton(enabled = !creating, onClick = {
-                        val token = VkAccountStore.get(ctx).token()
-                        val acc = VkAccountStore.get(ctx).snapshot()
-                        if (token.isNullOrBlank() || acc == null) { genNote = "Аккаунт VK не привязан — войдите в карточке qWDTT выше"; return@OutlinedButton }
-                        if (acc.expired(System.currentTimeMillis())) { genNote = "Срок токена VK истёк — войдите в аккаунт VK заново"; return@OutlinedButton }
-                        creating = true
-                        genNote = ""
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val h = VkAccountTurn.generateHash(token)
-                                    runCatching { VkAccountStore.get(ctx).addHash(h) } // keeps call_id so «Удалить все» can finish it
-                                    h.hash
-                                }
-                            }
-                            creating = false
-                            res.onSuccess { h ->
-                                hashes = VkHash.appendToField(hashes, h)
-                                vm.setQwdtt(vkHashes = hashes)
-                                relayTick.intValue++
-                                genNote = "Звонок создан, хеш добавлен: ${h.take(8)}…"
-                            }.onFailure { e -> genNote = VkHash.friendlyStartError(e.message) }
-                        }
-                    }) { Text(if (creating) "Создание…" else "Сгенерировать хеш") }
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                QwdttOptions.AUTH_MAX -> {
+                results.forEach { r ->
                     Spacer(Modifier.height(6.dp))
-                    Text("Режим «MAX» сам создаёт звонок в MAX; ссылок vk.com/call/join MAX не выдаёт, поэтому генерации хеша здесь нет.",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(r.label, fontSize = 13.sp, color = statusColor(r.status))
+                    if (r.reason.isNotBlank()) Text(r.reason, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                else -> {
+                if (checkNote.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text("Режим «VK Teams»: хеши не нужны — клиент сам создаёт звонок. Сгенерировать хеш можно в режиме «VK аккаунт».",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(checkNote, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (genNote.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(genNote, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (subHashes.isNotEmpty()) {
+        }
+    } else {
+        SettingsCard("VK-хеши qWDTT") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                OutlinedTextField(hashes, { hashes = it }, label = { Text("VK-хеши, если их нет в подписке") }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(withSubs, { withSubs = it })
-                    Text("Проверить и хеши из подписок (${subHashes.size})", fontSize = 13.sp)
+                    Button(onClick = { vm.setQwdtt(vkHashes = hashes) }) { Text("Сохранить хеши") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { runCheck() }, enabled = !checking) { Text(if (checking) "Проверка…" else "Проверить хеши") }
                 }
-            }
-            if (checkNote.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(checkNote, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (checking) {
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            results.forEach { r ->
-                Spacer(Modifier.height(6.dp))
-                Row {
-                    Text(r.short, fontSize = 13.sp, modifier = Modifier.width(118.dp))
-                    Column {
-                        Text(r.label, fontSize = 13.sp, color = statusColor(r.status))
-                        if (r.reason.isNotBlank()) Text(r.reason, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when (auth) {
+                    QwdttOptions.AUTH_ACCOUNT -> {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(enabled = !creating, onClick = {
+                            val token = VkAccountStore.get(ctx).token()
+                            val acc = VkAccountStore.get(ctx).snapshot()
+                            if (token.isNullOrBlank() || acc == null) { genNote = "Аккаунт VK не привязан — войдите в карточке qWDTT выше"; return@OutlinedButton }
+                            if (acc.expired(System.currentTimeMillis())) { genNote = "Срок токена VK истёк — войдите в аккаунт VK заново"; return@OutlinedButton }
+                            creating = true
+                            genNote = ""
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val h = VkAccountTurn.generateHash(token)
+                                        runCatching { VkAccountStore.get(ctx).addHash(h) } // keeps call_id so «Удалить все» can finish it
+                                        h.hash
+                                    }
+                                }
+                                creating = false
+                                res.onSuccess { h ->
+                                    hashes = VkHash.appendToField(hashes, h)
+                                    vm.setQwdtt(vkHashes = hashes)
+                                    relayTick.intValue++
+                                    genNote = "Звонок создан, хеш добавлен: ${h.take(8)}…"
+                                }.onFailure { e -> genNote = VkHash.friendlyStartError(e.message) }
+                            }
+                        }) { Text(if (creating) "Создание…" else "Сгенерировать хеш") }
+                    }
+                    QwdttOptions.AUTH_MAX -> Unit
+                    else -> {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Режим «VK Teams»: хеши не нужны — клиент сам создаёт звонок. Сгенерировать хеш можно в режиме «VK аккаунт».",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (genNote.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(genNote, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (subHashes.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(withSubs, { withSubs = it })
+                        Text("Проверить и хеши из подписок (${subHashes.size})", fontSize = 13.sp)
+                    }
+                }
+                if (checkNote.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(checkNote, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (checking) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                results.forEach { r ->
+                    Spacer(Modifier.height(6.dp))
+                    Row {
+                        Text(r.short, fontSize = 13.sp, modifier = Modifier.width(118.dp))
+                        Column {
+                            Text(r.label, fontSize = 13.sp, color = statusColor(r.status))
+                            if (r.reason.isNotBlank()) Text(r.reason, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (!checking && results.any { it.status == QwdttHashCheck.Status.DEAD || it.status == QwdttHashCheck.Status.INVALID }) {
+                    TextButton(onClick = {
+                        val bad = results.filter { it.status == QwdttHashCheck.Status.DEAD || it.status == QwdttHashCheck.Status.INVALID }.map { it.hash }.toSet()
+                        hashes = QwdttHashCheck.collect(hashes).filterNot { it in bad }.joinToString(",")
+                        vm.setQwdtt(vkHashes = hashes)
+                        vm.message("Нерабочие хеши убраны из поля")
+                    }) { Text("Убрать нерабочие из поля") }
+                }
             }
-            if (!checking && results.any { it.status == QwdttHashCheck.Status.DEAD || it.status == QwdttHashCheck.Status.INVALID }) {
-                TextButton(onClick = {
-                    val bad = results.filter { it.status == QwdttHashCheck.Status.DEAD || it.status == QwdttHashCheck.Status.INVALID }.map { it.hash }.toSet()
-                    hashes = QwdttHashCheck.collect(hashes).filterNot { it in bad }.joinToString(",")
-                    vm.setQwdtt(vkHashes = hashes)
-                    vm.message("Нерабочие хеши убраны из поля")
-                }) { Text("Убрать нерабочие из поля") }
+            RowDivider()
+            NavRow(
+                "Хеши для новых профилей qWDTT / WDTT Plus",
+                if (st.relayHashSource == "auto") "Авто" else "Вручную",
+                dropdown = true,
+                subtitle = if (st.relayHashSource == "auto") "Берутся из сгенерированных хешей аккаунта, если ссылка их не задаёт" else "Задаются вручную, если ссылка их не задаёт",
+            ) { dialog = "hsrc" }
+            if (st.relayHashSource == "auto") {
+                NavRow("Генерация хешей", "Хешей: ${vkHashes.size}", subtitle = "Создать новые хеши звонков VK (не больше ${VkHash.MAX_COUNT}). Нужен аккаунт VK") { dialog = "hgen" }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    HintText("В режиме Авто повышенные риски бана аккаунта ВК, используйте на свой страх и риск.")
+                }
             }
-        }
-        RowDivider()
-        NavRow(
-            "Хеши для новых профилей qWDTT / WDTT Plus",
-            if (st.relayHashSource == "auto") "Авто" else "Вручную",
-            dropdown = true,
-            subtitle = if (st.relayHashSource == "auto") "Берутся из сгенерированных хешей аккаунта, если ссылка их не задаёт" else "Задаются вручную, если ссылка их не задаёт",
-        ) { dialog = "hsrc" }
-        if (st.relayHashSource == "auto") {
-            NavRow("Генерация хешей", "Хешей: ${vkHashes.size}", subtitle = "Создать новые хеши звонков VK (не больше ${VkHash.MAX_COUNT}). Нужен аккаунт VK") { dialog = "hgen" }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                HintText("В режиме Авто повышенные риски бана аккаунта ВК, используйте на свой страх и риск.")
+                HintText("Токены VK и MAX хранятся в зашифрованном виде на устройстве и не попадают в копию настроек, журналы и экспорт. Учётные данные TURN при проверке не показываются.")
+                if (status.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (generating) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
             }
         }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            HintText("Токены VK и MAX хранятся в зашифрованном виде на устройстве и не попадают в копию настроек, журналы и экспорт. Учётные данные TURN при проверке не показываются.")
-            if (status.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (generating) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-        }
+
     }
 
     when (dialog) {

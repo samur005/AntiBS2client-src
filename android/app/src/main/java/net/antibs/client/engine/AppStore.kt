@@ -47,8 +47,14 @@ data class AppState(
     /** Call mask: audio (voice) | video. Default video. */
     val qwdttObfs: String = "video",
     val qwdttTurnTcp: Boolean = false,
-    /** teams | account. Default VK Teams anonymous guest. */
+    /**
+     * Effective qWDTT auth mode understood by the Go core: teams | account | max. Default VK Teams anonymous guest.
+     * Kept as one field so 2.3.10 installs and old backups keep working; «Сервис для подключения» (VK / MAX) is
+     * derived from it ([QwdttOptions.serviceOf]). [qwdttVkAuth] remembers the VK sub-mode while MAX is selected.
+     */
     val qwdttAuth: String = "teams",
+    /** teams | account — last VK «Режим авторизации» (used when switching the service MAX → VK). */
+    val qwdttVkAuth: String = "teams",
     /** Streams (-n). 0 = use profile/link workers (default 9). */
     val qwdttWorkers: Int = 9,
     /** manual | auto — hashes for new qWDTT / related profiles when the link does not set them. */
@@ -111,7 +117,11 @@ class AppStore(context: Context) {
     private fun load(): AppState {
         val st = try {
             val raw = prefs.getString("state", null)?.let { json.decodeFromString<AppState>(it) } ?: AppState()
-            UiLogic.normalizeSelection(pruneManualGroup(raw))
+            UiLogic.normalizeSelection(pruneManualGroup(raw)).let { s0 ->
+                // Service split: a 2.3.10 install on a VK mode seeds the remembered VK mode from the saved auth.
+                if (QwdttOptions.normalizeAuth(s0.qwdttAuth) != QwdttOptions.AUTH_MAX && s0.qwdttVkAuth != QwdttOptions.normalizeAuth(s0.qwdttAuth))
+                    s0.copy(qwdttVkAuth = QwdttOptions.normalizeAuth(s0.qwdttAuth)) else s0
+            }
         } catch (_: Exception) { AppState() }
         // 2.0.43: one-time leak hardening (bind block, SOCKS login/password, random port), persisted right away so the
         // VPN service, the UI and the DataStore mirror all see the same generated credentials.
@@ -174,7 +184,9 @@ class AppStore(context: Context) {
     fun setQwdttOptions(vkHashes: String? = null, dns: String? = null, obfs: String? = null, turnTcp: Boolean? = null,
                         auth: String? = null, workers: Int? = null, dnsCustom: String? = null) {
         val c = snapshot()
+        val vkRemember = if (auth != null && QwdttOptions.normalizeAuth(auth) != QwdttOptions.AUTH_MAX) QwdttOptions.normalizeAuth(auth) else c.qwdttVkAuth
         save(c.copy(
+            qwdttVkAuth = vkRemember,
             vkHashes = vkHashes ?: c.vkHashes, qwdttDns = dns ?: c.qwdttDns,
             qwdttObfs = obfs ?: c.qwdttObfs, qwdttTurnTcp = turnTcp ?: c.qwdttTurnTcp,
             qwdttAuth = auth ?: c.qwdttAuth,

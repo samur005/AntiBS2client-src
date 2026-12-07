@@ -6,6 +6,9 @@ package net.antibs.client.engine
  * video call mask, Yandex DoH.
  */
 object QwdttOptions {
+    /** Section title in Ядра и протоколы (was «qWDTT (VK TURN)»; MAX is a connection service since the service split). */
+    const val SECTION_TITLE = "qWDTT (VK / MAX TURN)"
+
     const val AUTH_TEAMS = "teams"
     const val AUTH_ACCOUNT = "account"
     const val AUTH_MAX = "max"
@@ -18,6 +21,64 @@ object QwdttOptions {
         AUTH_ACCOUNT to "VK аккаунт",
         AUTH_MAX to "MAX",
     )
+
+    /** «Сервис для подключения». */
+    const val SERVICE_VK = "vk"
+    const val SERVICE_MAX = "max"
+    val serviceChoices = listOf(SERVICE_VK to "VK", SERVICE_MAX to "MAX")
+
+    /** VK «Режим авторизации» choices (shown only for service VK). */
+    val vkAuthChoices = listOf(
+        AUTH_TEAMS to "VK Teams",
+        AUTH_ACCOUNT to "VK аккаунт",
+    )
+
+    /** 2.3.10 saved qwdttAuth = max → service MAX; teams / account (and anything else) → service VK. */
+    fun serviceOf(auth: String?): String = if (normalizeAuth(auth) == AUTH_MAX) SERVICE_MAX else SERVICE_VK
+
+    /**
+     * Backup import, old and new formats. The new field [qwdttService] wins when present; an old backup (no
+     * qwdttService) uses qwdttAuth as is. Inconsistent new backups (service=vk but auth=max) fall back to VK Teams.
+     */
+    fun resolveBackupAuth(auth: String?, service: String?, rememberedVk: String? = null): String {
+        val a = normalizeAuth(auth)
+        return when (service?.trim()?.lowercase()) {
+            SERVICE_MAX -> AUTH_MAX
+            SERVICE_VK -> if (a == AUTH_MAX) vkAuthOf(AUTH_MAX, rememberedVk) else a
+            else -> a
+        }
+    }
+
+    fun serviceLabel(auth: String?): String = if (serviceOf(auth) == SERVICE_MAX) "MAX" else "VK"
+
+    /** VK sub-mode shown in «Режим авторизации»: current auth if it is a VK one, else the remembered one. */
+    fun vkAuthOf(auth: String?, rememberedVk: String?): String {
+        val a = normalizeAuth(auth)
+        if (a != AUTH_MAX) return a
+        val r = normalizeAuth(rememberedVk)
+        return if (r == AUTH_MAX) AUTH_TEAMS else r
+    }
+
+    /**
+     * New effective auth after picking a service. VK restores the remembered VK mode (teams by default);
+     * MAX → max. [rememberedVk] is updated only by choosing a VK auth mode.
+     */
+    fun authForService(service: String?, rememberedVk: String?): String =
+        if (service?.trim()?.lowercase() == SERVICE_MAX) AUTH_MAX else vkAuthOf(AUTH_MAX, rememberedVk)
+
+    /** Label of the VK «Режим авторизации» (never "MAX"). */
+    fun vkAuthLabel(auth: String?, rememberedVk: String?): String =
+        if (vkAuthOf(auth, rememberedVk) == AUTH_ACCOUNT) "VK аккаунт" else "VK Teams"
+
+    fun vkAuthHint(auth: String?, rememberedVk: String?): String =
+        if (vkAuthOf(auth, rememberedVk) == AUTH_ACCOUNT) "Вход через привязанный аккаунт VK"
+        else "Анонимный гость VK Teams: ссылка на звонок и вход в VK не нужны"
+
+    fun serviceHint(auth: String?): String = if (serviceOf(auth) == SERVICE_MAX) {
+        "TURN через свой аккаунт MAX: вход в приложении, VK-хеши не нужны"
+    } else {
+        "TURN через VK (VK Teams анонимно или аккаунт VK)"
+    }
 
     val callChoices = listOf(
         "audio" to "Голос",
