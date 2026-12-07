@@ -41,3 +41,6 @@ android/native/AndroidLibXrayLite/assets/*.dat
 node_modules/
 *.log
 .DS_Store
+
+# local host build of the qWDTT Go client
+android/native/qwdtt-client/wg-turn-client
