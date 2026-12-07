@@ -43,7 +43,7 @@ class QwdttSubscriptionNoHashTest {
     @Test fun accountModeCapsWorkersAndPassesFlags() {
         assertEquals(4, QwdttEngine.workersFor(16, 1, account = true))
         assertEquals(9 * 3, QwdttEngine.workersFor(100, 1, account = false))
-        val a = QwdttEngine.commandArgs("b", "de.example.com:56000", listOf("h1"), 4, 9000, "dev", "pw", "yandex", "audio", false, account = true)
+        val a = QwdttEngine.commandArgs("b", "de.example.com:56000", listOf("h1"), 4, 9000, "dev", "pw", "yandex", "audio", false, auth = "account", teamsCache = "")
         assertEquals("account", a[a.indexOf("-vk-auth") + 1])
         assertEquals("h1", a[a.indexOf("-vk") + 1])
     }

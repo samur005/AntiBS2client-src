@@ -162,6 +162,10 @@ func (c *StreamCredentialsCache) invalidate(streamID int) {
 	c.creds = TurnCredentials{}
 	c.mutex.Unlock()
 
+	if getVkAuthMode() == vkAuthModeTeams {
+		dropTeamsStored(getCacheID(streamID))
+	}
+
 	c.errorCount.Store(0)
 	c.lastErrorTime.Store(0)
 
@@ -302,6 +306,13 @@ func fetchVkCredsSerialized(ctx context.Context, link string, streamID int) (str
 // ─── Main credential fetcher (rotates through stable credential sets) ───
 
 func fetchVkCreds(ctx context.Context, link string, streamID int) (string, string, []string, error) {
+	if getVkAuthMode() == vkAuthModeTeams {
+		creds, err := fetchTeamsCredentials(ctx, link, streamID)
+		if err != nil {
+			return "", "", nil, err
+		}
+		return creds.Username, creds.Password, creds.ServerAddrs, nil
+	}
 	if getVkAuthMode() == "account" {
 		return fetchAccountVkCreds(ctx, link, streamID)
 	}

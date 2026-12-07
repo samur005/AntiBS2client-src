@@ -8,12 +8,6 @@ data class DeployRequest(
     val dns: String = "1.1.1.1,1.0.0.1",
     val adminId: String = "",
     val panelMode: String = "combined", // panel | node | combined
-    val ftMethod: String = "docker",
-    val ftBackend: String = "new",
-    val ftConnect: String = "",
-    val ftMode: String = "udp",
-    val ftObf: String = "rtpopus3",
-    val mrttDocker: Boolean = true,
     val trustFingerprint: String? = null,
 )
 

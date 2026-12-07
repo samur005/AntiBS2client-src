@@ -2,7 +2,6 @@ package net.antibs.client.deploy
 
 import android.content.Context
 import com.jcraft.jsch.Session
-import org.json.JSONObject
 import java.io.File
 
 class DeployCancelledException : Exception("Деплой отменён")
@@ -38,11 +37,8 @@ class DeployRunner(
             onLog("SSH: соединение установлено")
             val result = when (req.kind) {
                 DeployKind.Qwdtt -> deployQwdtt(sess, req)
-                DeployKind.Csqtt -> deployCsqtt(sess, req)
                 DeployKind.WdttPlus -> deployWdttPlus(sess, req)
-                DeployKind.Mrtt -> deployMrtt(sess, req)
                 DeployKind.WdttPanel -> deployPanel(sess, req)
-                DeployKind.FreeTurn -> deployFreeTurn(sess, req)
             }
             return result
         } catch (e: HostKeyUntrustedException) {
@@ -88,7 +84,7 @@ class DeployRunner(
     }
 
     private fun extractLink(out: String): String {
-        val m = Regex("""(?:qwdtt|csqtt|mrtt|wdttplus|freeturn)://[^\s"']+""", RegexOption.IGNORE_CASE).find(out)
+        val m = Regex("""(?:qwdtt|wdttplus)://[^\s"']+""", RegexOption.IGNORE_CASE).find(out)
         return m?.value.orEmpty()
     }
 
@@ -121,25 +117,6 @@ class DeployRunner(
         return DeployResult(true, trimOutput(out), extractLink(out), "qWDTT установлен")
     }
 
-    private fun deployCsqtt(sess: Session, req: DeployRequest): DeployResult {
-        val apk = download(DeployCatalog.csqttApk, "csqtt.apk")
-        val script = runCatching { DeployDownload.zipEntry(apk, "assets/deploy.sh") }.getOrElse {
-            error("В официальном APK CSQTT нет assets/deploy.sh")
-        }
-        val names = listOf("assets/server", "assets/csqtt", "assets/csqtt-linux-amd64", "assets/csqtt-linux-x86_64")
-        val binary = names.firstNotNullOfOrNull { n -> runCatching { n to DeployDownload.zipEntry(apk, n) }.getOrNull() }
-            ?: error("В официальном APK CSQTT нет серверного бинарника")
-        onStep(40, "Загрузка файлов на VPS")
-        ssh.sftpPut(sess, script, "/tmp/antibs-csqtt-deploy.sh", "0700")
-        ssh.sftpPut(sess, binary.second, "/tmp/antibs-csqtt-server", "0700")
-        val env = "env CSQTT_PEER_PORT=${req.ports.peer} CSQTT_WG_PORT=${req.ports.wg} CSQTT_DNS=${SshClient.shellQuote(req.dns)}"
-        onStep(60, "Запуск официального install-скрипта")
-        val (code, out) = exec(sess, "$env bash /tmp/antibs-csqtt-deploy.sh /tmp/antibs-csqtt-server", 30 * 60_000L, req.sudoPassword)
-        requireSuccess(DeployKind.Csqtt, code, out)
-        onStep(100, "Установка завершена")
-        return DeployResult(true, trimOutput(out), extractLink(out), "CSQTT установлен. Клиент CSQTT в этом приложении пока не подключается — ссылку можно сохранить.")
-    }
-
     private fun deployWdttPlus(sess: Session, req: DeployRequest): DeployResult {
         val apk = download(DeployCatalog.wdttPlusApk, "wdtt-plus.apk")
         val script = DeployDownload.zipEntry(apk, "assets/deploy.sh")
@@ -156,31 +133,6 @@ class DeployRunner(
         return DeployResult(true, trimOutput(out), extractLink(out), "WDTT Plus установлен. Клиент WDTT Plus в этом приложении пока не подключается — ссылку можно сохранить.")
     }
 
-    private fun deployMrtt(sess: Session, req: DeployRequest): DeployResult {
-        val tar = download(DeployCatalog.mrttServer, "mrtt-server.tar.gz")
-        onStep(40, "Загрузка архива на VPS")
-        ssh.sftpPutFile(sess, tar, "/tmp/antibs-mrtt-server.tar.gz", "0600")
-        val prepare = """
-            set -e
-            rm -rf /tmp/antibs-mrtt && mkdir -p /tmp/antibs-mrtt
-            tar -xzf /tmp/antibs-mrtt-server.tar.gz -C /tmp/antibs-mrtt
-            SCRIPT=$(find /tmp/antibs-mrtt -type f -name 'deploy.sh' | head -n 1)
-            test -n "${'$'}SCRIPT"
-            echo "${'$'}SCRIPT"
-        """.trimIndent()
-        val (pCode, pOut) = exec(sess, prepare, 120_000L, req.sudoPassword)
-        if (pCode != 0) error("Не удалось распаковать официальный архив MRTT")
-        val script = pOut.lineSequence().map { it.trim() }.lastOrNull { it.endsWith("deploy.sh") }
-            ?: error("В архиве MRTT нет deploy.sh")
-        val env = "env MRTT_PEER_PORT=${req.ports.peer} MRTT_SSH_PORT=${req.auth.port} MRTT_WEB_PORT=${req.ports.web} " +
-            "MRTT_PUBLIC_IP=${SshClient.shellQuote(req.auth.host)} MRTT_DEPLOY_MODE=${if (req.mrttDocker) "docker" else "systemd"}"
-        onStep(60, "Запуск официального install-скрипта")
-        val (code, out) = exec(sess, "$env bash ${SshClient.shellQuote(script)} install", 30 * 60_000L, req.sudoPassword)
-        requireSuccess(DeployKind.Mrtt, code, out)
-        onStep(100, "Установка завершена")
-        return DeployResult(true, trimOutput(out), extractLink(out), "MRTT установлен. Клиент MRTT в этом приложении пока не подключается — ссылку можно сохранить.")
-    }
-
     private fun deployPanel(sess: Session, req: DeployRequest): DeployResult {
         val sh = download(DeployCatalog.panelInstaller, "wdtt-panel-install.sh")
         onStep(40, "Загрузка установщика на VPS")
@@ -193,47 +145,6 @@ class DeployRunner(
         if (!softOk) error(trimOutput(out).ifBlank { "Установщик панели завершился с ошибкой" })
         onStep(100, "Установка завершена")
         return DeployResult(true, trimOutput(out), extractLink(out), "WDTT Panel: установка завершена (режим $mode)")
-    }
-
-    private fun deployFreeTurn(sess: Session, req: DeployRequest): DeployResult {
-        val sh = download(DeployCatalog.freeTurnInstaller, "freeturn-install.sh")
-        onStep(40, "Загрузка установщика на VPS")
-        ssh.sftpPutFile(sess, sh, "/tmp/antibs-freeturn-install.sh", "0700")
-        val args = argsQuoted(req)
-        onStep(60, "Запуск официального install.sh")
-        val cmd = "bash /tmp/antibs-freeturn-install.sh $args"
-        val (code, out) = exec(sess, cmd, 30 * 60_000L, req.sudoPassword)
-        val data = parseFreeTurn(out)
-        if (code != 0 && data == null) error(trimOutput(out).ifBlank { "Установщик FreeTurn не вернул ответ" })
-        val link = data?.optString("link").orEmpty().ifBlank { extractLink(out) }
-        onStep(100, "Установка завершена")
-        return DeployResult(true, trimOutput(out), link, "FreeTurn установлен. Клиент FreeTurn в этом приложении пока не подключается — ссылку можно сохранить.")
-    }
-
-    private fun argsQuoted(req: DeployRequest): String {
-        val list = buildList {
-            add("--method=${req.ftMethod.ifBlank { "docker" }}")
-            add("--backend=${req.ftBackend.ifBlank { "new" }}")
-            add("--host=${req.auth.host}")
-            add("--listen-port=${req.ports.peer}")
-            if (req.ftBackend == "external") {
-                add("--connect=${req.ftConnect}")
-                add("--mode=${req.ftMode.ifBlank { "udp" }}")
-            } else add("--wg-port=${req.ports.wg}")
-            add("--obf-profile=${req.ftObf.ifBlank { "rtpopus3" }}")
-            add("--version=${DeployCatalog.FREETURN_VERSION}")
-        }
-        return list.joinToString(" ") { SshClient.shellQuote(it) }
-    }
-
-    private fun parseFreeTurn(output: String): JSONObject? {
-        val line = output.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{\"proto\"") } ?: return null
-        val json = JSONObject(line)
-        if (json.optString("result") != "ok") {
-            val msg = json.optString("msg").ifBlank { json.optString("code") }
-            error(msg.ifBlank { "Установщик FreeTurn вернул ошибку" })
-        }
-        return json.optJSONObject("data") ?: JSONObject()
     }
 
     private fun trimOutput(out: String): String {
