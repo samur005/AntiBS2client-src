@@ -157,6 +157,11 @@
                 "color": "auto",
                 "gradient": "auto",
                 "color2": "auto"
+            },
+            "selectionGlow": {
+                "style": "glint",
+                "speed": "normal",
+                "color": "auto"
             }
         },
         "autoDeleteUnreachableByUrl": {}

@@ -251,11 +251,19 @@ internal fun StyledHostRow(style: ServerStyle, s: ServerEntry, st: AppState, pin
     val sel = s.id == st.selectedServerId
     val shape = ssShape(style, 14.dp)
     val prefs = Styles.get(ctx)
+    // L-glow selection is drawn by the inner row; the outer accent frame stays only for «Классическая рамка».
+    val outerSelBorder = sel && SelectionGlowLogic.isClassic(LocalSelectionGlow.current)
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp)
             .neonGlow(c.accent, sel && style.glow && c.dark, 14.dp, 10.dp, 0.4f)
             .clip(shape).background(if (sel) c.selectedFill else c.card)
-            .border(if (sel) 1.5.dp else 1.dp, if (sel) c.accent else c.cardBorder, shape),
+            .then(
+                when {
+                    outerSelBorder -> Modifier.border(1.5.dp, c.accent, shape)
+                    sel -> Modifier // selected with the L-glow: the inner row draws the left+bottom line
+                    else -> Modifier.border(1.dp, c.cardBorder, shape)
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) { HostServerRow(s, st, pings, busy, compact, vm, ctx, onSelected = onSelected, onLanSend = onLanSend) }

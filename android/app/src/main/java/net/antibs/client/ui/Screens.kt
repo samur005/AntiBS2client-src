@@ -232,6 +232,7 @@ private enum class Page {
     PowerButton,
     // 2.2.1: subscription traffic bar appearance
     TrafficBar,
+    SelectionGlow,
     // 2.0.12: LAN transfer
     LanSend, LanRecv,
     // VK/MAX bindings, hash generation and official VPS protocol deploy (Android)
@@ -246,7 +247,7 @@ private fun parentOf(p: Page): Page = when (p) {
     Page.RoutingEdit -> Page.Routing
     Page.Excluded -> Page.Settings
     Page.GeoFiles -> Page.Routing
-    Page.PowerButton, Page.TrafficBar -> Page.Interface
+    Page.PowerButton, Page.TrafficBar, Page.SelectionGlow -> Page.Interface
     else -> Page.Settings
 }
 
@@ -261,7 +262,7 @@ fun AppRoot(vm: AppViewModel) {
     val langTag = I18n.tag
     val layoutDir = if (AppLang.isRtl(langTag)) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
     AntiBSTheme(ui.theme, st.adv.accent, appStyle, st.adv.fontFamily, st.adv.fontScalePct) {
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir, LocalSelectionGlow provides st.adv.selectionGlow) {
     // 1.0.55: every Compose haptic respects «Вибрация» (Настройки интерфейса); the system touch-feedback setting applies too.
     val hapticView = androidx.compose.ui.platform.LocalView.current
     val gatedHaptic = remember(hapticView, st.adv.haptics) { AppHaptics.feedback(hapticView, st.adv.haptics) }
@@ -1596,7 +1597,10 @@ internal fun SubCard(
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape),
+        // L-glow styles draw their own left+bottom line; the full faint outline stays for «Классическая рамка».
+        modifier = Modifier.fillMaxWidth()
+            .then(if (SelectionGlowLogic.isClassic(LocalSelectionGlow.current)) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape) else Modifier)
+            .subscriptionGlowLine(14.dp),
     ) {
         Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1790,11 +1794,17 @@ internal fun ServerRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
+    val glowPrefs = LocalSelectionGlow.current
+    // Faint outline: hidden while the (classic) selection border or the L-glow is shown on this row.
+    val outline = if (selected) Modifier
+        else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
     Surface(
         shape = shape,
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.fillMaxWidth().border(if (selected) 2.dp else 1.dp, if (selected) AntiBSColors.Blue else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape).clickable(onClick = onClick),
+        modifier = modifier.fillMaxWidth().then(outline)
+            .selectionHighlight(selected, 14.dp, glowPrefs)
+            .clickable(onClick = onClick),
     ) {
         // 1.0.32: denser host rows (still ≥ 44dp touch via SwipeToDismiss / clickable).
         Row(Modifier.padding(start = 10.dp, end = 2.dp, top = if (compact) 3.dp else 4.dp, bottom = if (compact) 3.dp else 4.dp).heightIn(min = if (compact) 28.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2160,6 +2170,7 @@ private fun SettingsDetail(page: Page, vm: AppViewModel, ui: UiSettings, onBack:
         Page.Hwid -> HwidPage(vm, st, onBack)
         Page.PowerButton -> PowerButtonPage(vm, onBack)
         Page.TrafficBar -> TrafficBarPage(vm, onBack)
+        Page.SelectionGlow -> SelectionGlowPage(vm, onBack)
         Page.DeployProtocols -> DeployProtocolsPage(vm, st, onBack)
         else -> SettingsScaffold("Настройки", onBack) { TextButton(onClick = onBack) { Text("Назад") } }
     }

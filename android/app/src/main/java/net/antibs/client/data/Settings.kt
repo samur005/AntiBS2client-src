@@ -123,6 +123,60 @@ data class TrafficBarStyle(
     }
 }
 
+/** Selection highlight of the chosen server row on Home (L-shaped glowing line along the left + bottom edges). */
+@Serializable
+data class SelectionGlowStyle(
+    /** glint = running highlight along the L; pulse = gentle breathing glow; static = L without animation; classic = old full border. */
+    val style: String = STYLE_GLINT,
+    /** slow | normal | fast. */
+    val speed: String = SPEED_NORMAL,
+    /** auto = app accent; else an [Accent] preset key. */
+    val color: String = COLOR_AUTO,
+) {
+    companion object {
+        const val STYLE_GLINT = "glint"
+        const val STYLE_PULSE = "pulse"
+        const val STYLE_STATIC = "static"
+        const val STYLE_CLASSIC = "classic"
+        const val SPEED_SLOW = "slow"
+        const val SPEED_NORMAL = "normal"
+        const val SPEED_FAST = "fast"
+        const val COLOR_AUTO = "auto"
+
+        val styleOptions: List<Pair<String, String>> = listOf(
+            STYLE_GLINT to "Бегущий блик",
+            STYLE_PULSE to "Пульсация",
+            STYLE_STATIC to "Без анимации",
+            STYLE_CLASSIC to "Классическая рамка",
+        )
+        val speedOptions: List<Pair<String, String>> = listOf(
+            SPEED_SLOW to "Медленно",
+            SPEED_NORMAL to "Обычно",
+            SPEED_FAST to "Быстро",
+        )
+        private val colorKeys = setOf("blue", "purple", "pink", "red", "orange", "amber", "green", "teal")
+
+        fun normalizeStyle(v: String?): String {
+            val s = v?.trim()?.lowercase().orEmpty()
+            return if (styleOptions.any { it.first == s }) s else STYLE_GLINT
+        }
+
+        fun normalizeSpeed(v: String?): String {
+            val s = v?.trim()?.lowercase().orEmpty()
+            return if (speedOptions.any { it.first == s }) s else SPEED_NORMAL
+        }
+
+        fun normalizeColor(v: String?): String {
+            val s = v?.trim()?.lowercase().orEmpty()
+            if (s == COLOR_AUTO || s == "accent" || s in colorKeys) return s
+            return COLOR_AUTO
+        }
+
+        fun styleLabel(v: String?): String = styleOptions.firstOrNull { it.first == normalizeStyle(v) }?.second ?: "Бегущий блик"
+        fun speedLabel(v: String?): String = speedOptions.firstOrNull { it.first == normalizeSpeed(v) }?.second ?: "Обычно"
+    }
+}
+
 @Serializable
 data class AdvancedSettings(
     /** 1.0.55: «Единицы скорости» on the speed card: "bytes" (КБ/с, default, also for old installs) or "bits" (кбит/с). */
@@ -245,6 +299,8 @@ data class AdvancedSettings(
     val powerButton: PowerButtonStyle = PowerButtonStyle(),
     /** 2.2.1: subscription-card traffic progress bar appearance. */
     val trafficBar: TrafficBarStyle = TrafficBarStyle(),
+    /** Home server-row selection highlight (L-shaped glow). */
+    val selectionGlow: SelectionGlowStyle = SelectionGlowStyle(),
 ) {
     val perAppSelected: List<String> get() = if (perAppMode == "bypass") perAppBypass else perAppInclude
 
