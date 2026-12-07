@@ -579,18 +579,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         hashCount: Int? = null,
         qwdttMode: String? = null,
         wdttOnQwdttMode: String? = null,
-        csqttTurn: String? = null,
-        csqttSrtp: String? = null,
-        mrttTurn: String? = null,
     ) = push {
         it.copy(
             relayHashSource = hashSource ?: it.relayHashSource,
             relayHashCount = (hashCount ?: it.relayHashCount).coerceIn(1, 30),
             defaultQwdttMode = qwdttMode ?: it.defaultQwdttMode,
             defaultWdttOnQwdttMode = wdttOnQwdttMode ?: it.defaultWdttOnQwdttMode,
-            defaultCsqttTurn = csqttTurn ?: it.defaultCsqttTurn,
-            defaultCsqttSrtp = csqttSrtp ?: it.defaultCsqttSrtp,
-            defaultMrttTurn = mrttTurn ?: it.defaultMrttTurn,
         )
     }
 

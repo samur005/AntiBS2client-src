@@ -57,9 +57,6 @@ data class AppState(
     /** Defaults for new and imported profiles when the link does not set a mode. */
     val defaultQwdttMode: String = "wg",
     val defaultWdttOnQwdttMode: String = "wg",
-    val defaultCsqttTurn: String = "udp",
-    val defaultCsqttSrtp: String = "auto",
-    val defaultMrttTurn: String = "udp",
     val fragmentation: Boolean = false,
     val mux: Boolean = false,
     /** auto | ipv4 | ipv6 */
@@ -191,9 +188,6 @@ class AppStore(context: Context) {
         hashCount: Int? = null,
         qwdttMode: String? = null,
         wdttOnQwdttMode: String? = null,
-        csqttTurn: String? = null,
-        csqttSrtp: String? = null,
-        mrttTurn: String? = null,
     ) {
         val c = snapshot()
         save(c.copy(
@@ -201,9 +195,6 @@ class AppStore(context: Context) {
             relayHashCount = (hashCount ?: c.relayHashCount).coerceIn(1, 30),
             defaultQwdttMode = qwdttMode ?: c.defaultQwdttMode,
             defaultWdttOnQwdttMode = wdttOnQwdttMode ?: c.defaultWdttOnQwdttMode,
-            defaultCsqttTurn = csqttTurn ?: c.defaultCsqttTurn,
-            defaultCsqttSrtp = csqttSrtp ?: c.defaultCsqttSrtp,
-            defaultMrttTurn = mrttTurn ?: c.defaultMrttTurn,
         ))
     }
 

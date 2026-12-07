@@ -12,8 +12,7 @@ class DeployCatalogTest {
     @Test fun officialPinsArePresent() {
         assertTrue(DeployCatalog.qwdttApk.url.contains("qwdtt-1.4.5-universal.apk"))
         assertEquals(64, DeployCatalog.qwdttApk.sha256.length)
-        assertTrue(DeployCatalog.csqttApk.licenseNote.contains("PolyForm"))
-        assertEquals("v4.2.1", DeployCatalog.FREETURN_VERSION)
+        assertEquals(listOf(DeployKind.WdttPanel, DeployKind.Qwdtt, DeployKind.WdttPlus), DeployKind.entries.toList())
         assertTrue(DeployCatalog.panelInstaller.unpinnedFollowUp.isNotBlank())
         assertEquals(DeployCatalog.qwdttApk, DeployCatalog.artifact(DeployKind.Qwdtt))
         assertTrue("WDTT_DEPLOY_OK" in DeployCatalog.successMarkers(DeployKind.Qwdtt))

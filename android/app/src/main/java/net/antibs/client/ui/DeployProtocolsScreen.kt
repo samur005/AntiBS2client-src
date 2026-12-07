@@ -97,9 +97,6 @@ internal fun DeployProtocolsPage(vm: AppViewModel, st: AppState, onBack: () -> U
                 }
                 NavRow("qWDTT", modeLabel(st.defaultQwdttMode), dropdown = true, subtitle = "По умолчанию WG. Клиент подключается как WireGuard-туннель.") { dialog = "qmode" }
                 NavRow("WDTT на движке qWDTT", modeLabel(st.defaultWdttOnQwdttMode), dropdown = true, subtitle = "По умолчанию WG") { dialog = "wmode" }
-                NavRow("CSQTT транспорт TURN", st.defaultCsqttTurn.uppercase(), dropdown = true, subtitle = "По умолчанию UDP. Клиент CSQTT в приложении пока не подключается.") { dialog = "cturn" }
-                NavRow("CSQTT SRTP", if (st.defaultCsqttSrtp == "auto") "Автоматически" else st.defaultCsqttSrtp.uppercase(), dropdown = true, subtitle = "По умолчанию автоматически") { dialog = "csrtp" }
-                NavRow("MRTT транспорт TURN", st.defaultMrttTurn.uppercase(), dropdown = true, subtitle = "По умолчанию UDP. Клиент MRTT в приложении пока не подключается.") { dialog = "mturn" }
             }
             SettingsCard("Привязка аккаунтов и хеши") {
                 if (vk?.bound == true) {
@@ -118,7 +115,7 @@ internal fun DeployProtocolsPage(vm: AppViewModel, st: AppState, onBack: () -> U
                     }
                 }
                 NavRow(
-                    "Хеши для новых профилей qWDTT / CSQTT / MRTT / WDTT Plus",
+                    "Хеши для новых профилей qWDTT / WDTT Plus",
                     if (st.relayHashSource == "auto") "Авто" else "Вручную",
                     dropdown = true,
                     subtitle = if (st.relayHashSource == "auto") "Берутся из сгенерированных хешей аккаунта, если ссылка их не задаёт" else "Задаются вручную, если ссылка их не задаёт",
@@ -147,9 +144,6 @@ internal fun DeployProtocolsPage(vm: AppViewModel, st: AppState, onBack: () -> U
     when (dialog) {
         "qmode" -> ChoiceDialog("qWDTT", listOf("wg" to "WG", "raw" to "RAW", "direct" to "Direct"), st.defaultQwdttMode, { vm.setRelayPrefs(qwdttMode = it); dialog = null }, { dialog = null })
         "wmode" -> ChoiceDialog("WDTT на движке qWDTT", listOf("wg" to "WG", "raw" to "RAW", "direct" to "Direct"), st.defaultWdttOnQwdttMode, { vm.setRelayPrefs(wdttOnQwdttMode = it); dialog = null }, { dialog = null })
-        "cturn" -> ChoiceDialog("CSQTT транспорт TURN", listOf("udp" to "UDP", "tcp" to "TCP"), st.defaultCsqttTurn, { vm.setRelayPrefs(csqttTurn = it); dialog = null }, { dialog = null })
-        "csrtp" -> ChoiceDialog("CSQTT SRTP", listOf("auto" to "Автоматически", "on" to "Вкл", "off" to "Выкл"), st.defaultCsqttSrtp, { vm.setRelayPrefs(csqttSrtp = it); dialog = null }, { dialog = null })
-        "mturn" -> ChoiceDialog("MRTT транспорт TURN", listOf("udp" to "UDP", "tcp" to "TCP"), st.defaultMrttTurn, { vm.setRelayPrefs(mrttTurn = it); dialog = null }, { dialog = null })
         "hsrc" -> ChoiceDialog("Хеши для новых профилей", listOf("manual" to "Вручную", "auto" to "Авто"), st.relayHashSource, { vm.setRelayPrefs(hashSource = it); dialog = null }, { dialog = null })
         "vkedit" -> AlertDialog(
             onDismissRequest = { dialog = null },
@@ -305,8 +299,6 @@ private fun DeployDialog(
     var dns by remember { mutableStateOf("1.1.1.1,1.0.0.1") }
     var adminId by remember { mutableStateOf("") }
     var panelMode by remember { mutableStateOf("combined") }
-    var ftMethod by remember { mutableStateOf("docker") }
-    var ftBackend by remember { mutableStateOf("new") }
     var running by remember { mutableStateOf(false) }
     var percent by remember { mutableIntStateOf(0) }
     var step by remember { mutableStateOf("") }
@@ -341,8 +333,6 @@ private fun DeployDialog(
             dns = dns,
             adminId = adminId,
             panelMode = panelMode,
-            ftMethod = ftMethod,
-            ftBackend = ftBackend,
             trustFingerprint = trust,
         )
         val r = DeployRunner(ctx, onLog = { line -> log = (log + line + "\n").takeLast(6000) }, onStep = { p, s -> percent = p; step = s })
@@ -399,9 +389,6 @@ private fun DeployDialog(
                 if (kind == DeployKind.Qwdtt || kind == DeployKind.WdttPlus) {
                     OutlinedTextField(local, { local = it }, label = { Text("Локальный порт") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 }
-                if (kind == DeployKind.Mrtt) {
-                    OutlinedTextField(web, { web = it }, label = { Text("Веб-порт") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                }
                 if (kind == DeployKind.Qwdtt) {
                     OutlinedTextField(dns, { dns = it }, label = { Text("DNS") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(adminId, { adminId = it }, label = { Text("Admin ID (необязательно)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -410,10 +397,6 @@ private fun DeployDialog(
                     NavRow("Режим", when (panelMode) { "panel" -> "Только панель"; "node" -> "Только нода"; else -> "Панель и нода" }, dropdown = true) {
                         panelMode = when (panelMode) { "combined" -> "panel"; "panel" -> "node"; else -> "combined" }
                     }
-                }
-                if (kind == DeployKind.FreeTurn) {
-                    NavRow("Метод", ftMethod, dropdown = true) { ftMethod = if (ftMethod == "docker") "systemd" else "docker" }
-                    NavRow("Backend", ftBackend, dropdown = true) { ftBackend = if (ftBackend == "new") "external" else "new" }
                 }
                 if (running || percent > 0) {
                     Spacer(Modifier.height(8.dp))
