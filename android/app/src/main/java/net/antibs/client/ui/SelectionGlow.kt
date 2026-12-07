@@ -104,13 +104,16 @@ internal fun Modifier.subscriptionGlowLine(
     corner: Dp = 14.dp,
     prefs: SelectionGlowStyle = LocalSelectionGlow.current,
 ): Modifier = composed {
-    val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = true, speed = prefs.speed, factor = 2)
+    val st = SelectionGlowStyle.normalizeStyle(prefs.style)
+    val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = st != SelectionGlowStyle.STYLE_GLINT, speed = prefs.speed, factor = 2)
     if (SelectionGlowLogic.isClassic(prefs)) this
     else {
         val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
         this.drawWithContent {
             drawContent()
-            drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
+            // glint style → running glint along the whole group L; pulse / static → calm slow breath (subscription-card look)
+            if (st == SelectionGlowStyle.STYLE_GLINT) drawSelectionL(color, corner.toPx(), 1f, st, phase, calm = false)
+            else drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
         }
     }
 }
@@ -262,13 +265,16 @@ internal fun Modifier.groupGlowLine(
     corner: Dp = 14.dp,
     prefs: SelectionGlowStyle = LocalSelectionGlow.current,
 ): Modifier = composed {
-    val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = true, speed = prefs.speed, factor = 2)
+    val st = SelectionGlowStyle.normalizeStyle(prefs.style)
+    val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = st != SelectionGlowStyle.STYLE_GLINT, speed = prefs.speed, factor = 2)
     if (SelectionGlowLogic.isClassic(prefs)) this
     else {
         val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
         this.drawWithContent {
             drawContent()
-            drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
+            // glint style → running glint along the whole group L; pulse / static → calm slow breath (subscription-card look)
+            if (st == SelectionGlowStyle.STYLE_GLINT) drawSelectionL(color, corner.toPx(), 1f, st, phase, calm = false)
+            else drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
         }
     }
 }
