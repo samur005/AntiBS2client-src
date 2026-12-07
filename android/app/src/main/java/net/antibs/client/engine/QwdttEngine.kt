@@ -71,15 +71,21 @@ class QwdttEngine(
         if (!bin.exists()) throw IllegalStateException("qWDTT binary missing: ${bin.absolutePath}")
         val auth = QwdttOptions.normalizeAuth(authMode)
         val teams = auth == QwdttOptions.AUTH_TEAMS
-        val hs = if (teams) listOf(QwdttOptions.TEAMS_PLACEHOLDER) else hashes()
-        if (!teams && hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: в подписке их нет. Войдите в VK в Настройки → Деплой протоколов (хеш создастся сам) или укажите хеши вручную")
+        val selfCall = QwdttOptions.selfCall(auth)
+        val hs = QwdttOptions.placeholder(auth)?.let { listOf(it) } ?: hashes()
+        if (!selfCall && hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: в подписке их нет. Войдите в VK в Ядра и протоколы → qWDTT (хеш создастся сам) или укажите хеши вручную")
         if (auth == QwdttOptions.AUTH_ACCOUNT && !accountAuth()) {
-            throw IllegalStateException("Режим «VK аккаунт»: привяжите аккаунт VK в Настройки → Деплой протоколов")
+            throw IllegalStateException("Режим «VK аккаунт»: привяжите аккаунт VK в Ядра и протоколы → qWDTT")
+        }
+        if (auth == QwdttOptions.AUTH_MAX) {
+            val max = net.antibs.client.vk.MaxAccountStore.get(ctx).snapshot()
+            if (!max.bound) throw IllegalStateException("Режим «MAX»: войдите в MAX в Ядра и протоколы → qWDTT → Аккаунт MAX")
+            if (!max.ready) throw IllegalStateException("Режим «MAX»: сессия MAX устарела — войдите заново в Ядра и протоколы → qWDTT")
         }
         if (profile.password.isBlank()) throw IllegalStateException("В профиле qWDTT нет пароля")
         writeCaptchaProfile()
         val deviceId = android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
-        val workers = workersFor(QwdttOptions.effectiveWorkers(profile.workers, globalWorkers, auth), hs.size, auth == QwdttOptions.AUTH_ACCOUNT, teams)
+        val workers = workersFor(QwdttOptions.effectiveWorkers(profile.workers, globalWorkers, auth), hs.size, auth == QwdttOptions.AUTH_ACCOUNT, selfCall)
         val cmd = commandArgs(bin.absolutePath, profile.peer, hs, workers, profile.port, deviceId, profile.password, dns, obfs, turnTcp, auth, File(ctx.filesDir, "teams_creds.json").absolutePath)
         VpnState.log("[qWDTT] запуск: peer=${profile.peer} hashes=${hs.size} workers=$workers port=${profile.port} auth=$auth dns=$dns obfs=$obfs")
         val pb = ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(true)
@@ -115,8 +121,13 @@ class QwdttEngine(
                     }
                     line.startsWith("VK_AUTH_REQUIRED|") -> {
                         val hash = line.removePrefix("VK_AUTH_REQUIRED|").trim()
-                        VpnState.log("[qWDTT] запрошены учётные данные аккаунта VK для TURN")
-                        thread(name = "qwdtt-vk-turn", isDaemon = true) { supplyAccountTurn(hash) }
+                        if (QwdttOptions.normalizeAuth(authMode) == QwdttOptions.AUTH_MAX) {
+                            VpnState.log("[qWDTT] запрошены учётные данные TURN через MAX")
+                            thread(name = "qwdtt-max-turn", isDaemon = true) { supplyMaxTurn(hash) }
+                        } else {
+                            VpnState.log("[qWDTT] запрошены учётные данные аккаунта VK для TURN")
+                            thread(name = "qwdtt-vk-turn", isDaemon = true) { supplyAccountTurn(hash) }
+                        }
                     }
                     line.contains("FATAL_AUTH") -> { VpnState.log(line); onFatal("qWDTT: ошибка авторизации (пароль/срок/устройство)") }
                     else -> if (!line.contains("STATS|") && line.isNotBlank()) VpnState.log("[qWDTT] ${redactLog(line).take(300)}")
@@ -154,6 +165,25 @@ class QwdttEngine(
         } catch (e: Exception) {
             try { stdin?.apply { write(net.antibs.client.vk.VkAccountTurn.encodeStdinError(hash) + "\n"); flush() } } catch (_: Exception) {}
             VpnState.log("[qWDTT] не удалось получить TURN по аккаунту VK: ${net.antibs.client.vk.VkAccountTurn.scrub(e.message.orEmpty())}")
+        }
+    }
+
+    /**
+     * MAX mode: the core asks again whenever its injected creds expire (9 min) or a relay rejects them, so
+     * every request logs in to MAX afresh (rotated tokens are saved). A rejected session marks the account
+     * expired and stops the tunnel with a sign-in hint instead of retrying forever.
+     */
+    private fun supplyMaxTurn(hash: String) {
+        try {
+            val creds = net.antibs.client.vk.MaxTurn.credentials(ctx)
+            stdin?.apply { write(net.antibs.client.vk.VkAccountTurn.encodeStdin(hash, creds) + "\n"); flush() }
+            VpnState.log("[qWDTT] учётные данные TURN (MAX) переданы клиенту")
+        } catch (e: Exception) {
+            val reason = if (e is net.antibs.client.vk.MaxSessionExpired) "max-session" else "max"
+            try { stdin?.apply { write(net.antibs.client.vk.VkAccountTurn.encodeStdinError(hash, reason) + "\n"); flush() } } catch (_: Exception) {}
+            val msg = net.antibs.client.vk.VkAccountTurn.scrub(e.message.orEmpty())
+            VpnState.log("[qWDTT] не удалось получить TURN через MAX: $msg")
+            if (e is net.antibs.client.vk.MaxSessionExpired) onFatal("qWDTT: сессия MAX истекла — войдите в MAX заново (Ядра и протоколы → qWDTT)")
         }
     }
 
@@ -222,7 +252,7 @@ class QwdttEngine(
 
         fun workersFor(requested: Int, hashCount: Int, account: Boolean, teams: Boolean = false): Int {
             val maxAnonymous = (hashCount.coerceAtLeast(1) * 9 * 3).coerceAtLeast(1)
-            // Account quota in this client stays 4 (existing behaviour). Teams: 9..54, step 9 (Go client).
+            // Account quota in this client stays 4 (existing behaviour). Teams/MAX: 9..54, step 9 (Go client).
             val max = when {
                 account -> 4
                 teams -> 54
@@ -249,7 +279,7 @@ class QwdttEngine(
             val cmd = mutableListOf(
                 bin,
                 "-peer", peer,
-                "-vk", hashes.joinToString(",").ifBlank { QwdttOptions.TEAMS_PLACEHOLDER },
+                "-vk", hashes.joinToString(",").ifBlank { QwdttOptions.placeholder(mode) ?: QwdttOptions.TEAMS_PLACEHOLDER },
                 "-n", workers.toString(),
                 "-listen", "127.0.0.1:$port",
                 "-device-id", deviceId,

@@ -313,7 +313,7 @@ func fetchVkCreds(ctx context.Context, link string, streamID int) (string, strin
 		}
 		return creds.Username, creds.Password, creds.ServerAddrs, nil
 	}
-	if getVkAuthMode() == "account" {
+	if usesInjectedCreds() {
 		return fetchAccountVkCreds(ctx, link, streamID)
 	}
 

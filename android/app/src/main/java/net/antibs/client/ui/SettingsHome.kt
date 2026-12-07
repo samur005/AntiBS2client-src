@@ -80,7 +80,6 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
     var dialog by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var hashes by remember(st.vkHashes) { mutableStateOf(st.vkHashes) }
     var pendingRestore by remember { mutableStateOf<SettingsBackup?>(null) }
     var restoreError by remember { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -163,7 +162,6 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                             if (a.autoConnectOnLaunch) "Подключение при запуске" else null,
                             if (a.tunnelBindBlock) "Блокировка обхода" else null).joinToString(" · ").ifEmpty { "Работа в фоне, защита" }) { open("Vpn") }
                         NavRow("Ядра и протоколы", "Xray ${BuildConfig.XRAY_VERSION} · ${if (st.xrayTun) "Xray TUN" else "hev-tunnel"} · qWDTT") { open("SetCores") }
-                        NavRow("Деплой протоколов", subtitle = "Серверы на VPS, привязка VK и MAX, хеши") { open("DeployProtocols") }
                         NavRow("Сеть и DNS", listOfNotNull("MTU ${a.tunMtu}", if (a.localDns) "локальный DNS" else null, if (st.bypassLan) "обход LAN" else null).joinToString(" · ")) { open("SetNet") }
                         SwitchNavRow("Использовать фрагментирование", "Дробить TLS ClientHello к серверу — обход DPI · ${a.fragPackets} · ${a.fragLength} · ${a.fragDelay} мс",
                             ui.fragmentation, { vm.setFragmentation(it) }) { open("Fragment") }
@@ -386,18 +384,12 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         SwitchNavRow("Шум (Noise)", "UDP: Hysteria2 / mKCP", a.noise, { v -> vm.setAdvTunnel { it.copy(noise = v) } }) { open("Noise") }
                     }
                     SettingsCard("qWDTT (VK TURN)") {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            OutlinedTextField(hashes, { hashes = it }, label = { Text("VK-хеши, если их нет в подписке") }, modifier = Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = { vm.setQwdtt(vkHashes = hashes) }) { Text("Сохранить хеши") }
-                        }
-                        RowDivider()
                         NavRow("Режим авторизации", net.antibs.client.engine.QwdttOptions.authLabel(st.qwdttAuth), dropdown = true,
-                            subtitle = if (net.antibs.client.engine.QwdttOptions.normalizeAuth(st.qwdttAuth) == net.antibs.client.engine.QwdttOptions.AUTH_TEAMS)
-                                "Анонимный гость VK Teams: ссылка на звонок и вход в VK не нужны"
-                            else "Вход через привязанный аккаунт VK") { dialog = "qauth" }
+                            subtitle = net.antibs.client.engine.QwdttOptions.authHint(st.qwdttAuth)) { dialog = "qauth" }
+                        QwdttAccountRows(vm, st)
+                        RowDivider()
                         NavRow("Потоки", "${st.qwdttWorkers}", dropdown = true,
-                            subtitle = "Число потоков Go-клиента (-n). В VK Teams кратно 9, от 9 до 54") { dialog = "qworkers" }
+                            subtitle = "Число потоков Go-клиента (-n). В VK Teams и MAX кратно 9, от 9 до 54") { dialog = "qworkers" }
                         NavRow("DNS для qWDTT", net.antibs.client.engine.QwdttOptions.dnsLabel(st.qwdttDns, st.qwdttDnsCustom), dropdown = true) { dialog = "qdns" }
                         if (st.qwdttDns == "custom" || st.qwdttDns == "doh-custom") {
                             NavRow(if (st.qwdttDns == "doh-custom") "Адрес своего DoH" else "Адрес своего DNS",
@@ -406,8 +398,9 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         NavRow("Режим звонка", net.antibs.client.engine.QwdttOptions.callLabel(st.qwdttObfs), dropdown = true,
                             subtitle = net.antibs.client.engine.QwdttOptions.callHint(st.qwdttObfs)) { dialog = "qobfs" }
                         SwitchRow("TURN по TCP", st.qwdttTurnTcp) { vm.setQwdtt(turnTcp = it) }
-                        NavRow("Деплой протоколов", subtitle = "VK / MAX, хеши, установка на VPS") { open("DeployProtocols") }
                     }
+                    QwdttHashesCard(vm, st)
+                    QwdttDeployCards(vm, st)
                     SettingsCard("Протоколы") {
                         NavRow("Поддерживаемые протоколы", "${ProtocolSupport.MATRIX.size} · VLESS, VMess, Trojan, SS, Hysteria2, TUIC, WireGuard, OpenVPN, OpenConnect, olcRTC…") { open("Protocols") }
                     }

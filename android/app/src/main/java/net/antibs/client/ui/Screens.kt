@@ -234,7 +234,7 @@ private enum class Page {
     TrafficBar,
     // 2.0.12: LAN transfer
     LanSend, LanRecv,
-    // VK/MAX bindings, hash generation and official VPS protocol deploy (Android)
+    // Legacy alias: merged into SetCores (qWDTT). Kept so saved navigation state still resolves.
     DeployProtocols,
 }
 
@@ -270,7 +270,8 @@ fun AppRoot(vm: AppViewModel) {
         var routingId by rememberSaveable { mutableStateOf<String?>(null) }
         // Detail pages remember which page opened them.
         var backTo by rememberSaveable { mutableStateOf<String?>(null) }
-        val page = Page.valueOf(pageName)
+        // «Деплой протоколов» was merged into Ядра и протоколы → qWDTT; old saved state / deep links land there.
+        val page = Page.valueOf(pageName).let { if (it == Page.DeployProtocols) Page.SetCores else it }
         // 2.0.13: «+» sheet tile (TV «Принять с телефона», phone «Принять с устройства») → receive screen
         var lanSendSub by rememberSaveable { mutableStateOf<String?>(null) }
         var lanSendServerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2160,7 +2161,6 @@ private fun SettingsDetail(page: Page, vm: AppViewModel, ui: UiSettings, onBack:
         Page.Hwid -> HwidPage(vm, st, onBack)
         Page.PowerButton -> PowerButtonPage(vm, onBack)
         Page.TrafficBar -> TrafficBarPage(vm, onBack)
-        Page.DeployProtocols -> DeployProtocolsPage(vm, st, onBack)
         else -> SettingsScaffold("Настройки", onBack) { TextButton(onClick = onBack) { Text("Назад") } }
     }
 }
