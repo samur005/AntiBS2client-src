@@ -48,7 +48,7 @@ internal fun lanQrBitmap(text: String): Bitmap {
 @Composable
 private fun LanCard(content: @Composable ColumnScope.() -> Unit) {
     val c = ssColors(LocalAppStyle.current)
-    Column(Modifier.fillMaxWidth().clip(ssShape(LocalAppStyle.current, 14.dp)).background(c.card).padding(14.dp),
+    Column(Modifier.fillMaxWidth().menuGlowLine(ssBottomStartRadius(LocalAppStyle.current, 14.dp)).clip(ssShape(LocalAppStyle.current, 14.dp)).background(c.card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 

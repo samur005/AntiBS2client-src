@@ -249,13 +249,28 @@ internal fun StyledHostRow(style: ServerStyle, s: ServerEntry, st: AppState, pin
                            vm: AppViewModel, ctx: Context, favorites: Set<String>, onSelected: () -> Unit, onLanSend: (() -> Unit)? = null) {
     val c = ssColors(style)
     val sel = s.id == st.selectedServerId
-    val shape = ssShape(style, 14.dp)
+    val canvas = LocalServerCanvas.current
+    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else ssShape(style, 14.dp)
     val prefs = Styles.get(ctx)
+    // No L-line on the selected server row; the outer accent frame stays only for «Классическая рамка».
+    val outerSelBorder = sel && SelectionGlowLogic.isClassic(LocalSelectionGlow.current)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp)
-            .neonGlow(c.accent, sel && style.glow && c.dark, 14.dp, 10.dp, 0.4f)
-            .clip(shape).background(if (sel) c.selectedFill else c.card)
-            .border(if (sel) 1.5.dp else 1.dp, if (sel) c.accent else c.cardBorder, shape),
+        Modifier.fillMaxWidth().then(if (canvas) Modifier else Modifier.padding(vertical = 2.dp))
+            .neonGlow(c.accent, sel && style.glow && c.dark && !canvas, 14.dp, 10.dp, 0.4f)
+            .clip(shape).background(
+                when {
+                    sel -> c.selectedFill
+                    canvas -> Color.Transparent
+                    else -> c.card
+                },
+            )
+            .then(
+                when {
+                    outerSelBorder -> Modifier.border(1.5.dp, c.accent, shape)
+                    sel || canvas -> Modifier
+                    else -> Modifier.border(1.dp, c.cardBorder, shape)
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) { HostServerRow(s, st, pings, busy, compact, vm, ctx, onSelected = onSelected, onLanSend = onLanSend) }

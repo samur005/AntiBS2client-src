@@ -239,7 +239,7 @@ private fun ShopHero(ui: ShopViewModel.Ui, onSignOut: () -> Unit) {
 private fun PendingCard(p: ShopViewModel.Pending, onReopen: () -> Unit, onCheck: () -> Unit, onClose: () -> Unit, onServers: () -> Unit) {
     val ok = p.done && !p.failed && p.status == "SUCCEEDED"
     val tone = when { p.failed -> AntiBSColors.Err; ok -> AntiBSColors.Ok; else -> AntiBSColors.Blue }
-    Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, tone.copy(alpha = 0.6f)),
+    Card(Modifier.fillMaxWidth().animateContentSize().menuGlowLine(16.dp), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, tone.copy(alpha = 0.6f)),
         colors = CardDefaults.cardColors(containerColor = tone.copy(alpha = 0.10f))) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -279,7 +279,7 @@ private fun AuthCard(ui: ShopViewModel.Ui, onSignIn: (String, String) -> Unit, o
             Icon(if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, if (showPass) "Скрыть пароль" else "Показать пароль")
         }
     }
-    Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(16.dp)) {
+    Card(Modifier.fillMaxWidth().animateContentSize().menuGlowLine(16.dp), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(3.dp)) {
                 listOf(false to "Вход", true to "Регистрация").forEach { (r, t) ->
@@ -329,7 +329,7 @@ private fun PromoRow(promo: String, onChange: (String) -> Unit, onApply: () -> U
 @Composable
 private fun PlanCard(p: Panel.Plan, busy: Boolean, onBuy: () -> Unit) {
     val border = if (p.popular || p.promo) Modifier.border(1.5.dp, heroBrush, RoundedCornerShape(16.dp)) else Modifier
-    Card(Modifier.fillMaxWidth().then(border), shape = RoundedCornerShape(16.dp)) {
+    Card(Modifier.fillMaxWidth().menuGlowLine(16.dp).then(border), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(Panel.publicName(p.name), fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -378,7 +378,7 @@ private fun Feature(icon: androidx.compose.ui.graphics.vector.ImageVector, text:
 private fun MySubCard(s: Panel.Sub, added: Boolean, busy: Boolean, onImport: () -> Unit, onRenew: () -> Unit, onServers: () -> Unit, onCopy: () -> Unit) {
     val active = s.status == "ACTIVE"
     val tone = if (active) AntiBSColors.Ok else if (s.status == "PENDING") AntiBSColors.Warn else AntiBSColors.Err
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+    Card(Modifier.fillMaxWidth().menuGlowLine(16.dp), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.planName, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

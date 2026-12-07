@@ -232,6 +232,7 @@ private enum class Page {
     PowerButton,
     // 2.2.1: subscription traffic bar appearance
     TrafficBar,
+    SelectionGlow,
     // 2.0.12: LAN transfer
     LanSend, LanRecv,
     // Legacy alias: merged into SetCores (qWDTT). Kept so saved navigation state still resolves.
@@ -246,7 +247,7 @@ private fun parentOf(p: Page): Page = when (p) {
     Page.RoutingEdit -> Page.Routing
     Page.Excluded -> Page.Settings
     Page.GeoFiles -> Page.Routing
-    Page.PowerButton, Page.TrafficBar -> Page.Interface
+    Page.PowerButton, Page.TrafficBar, Page.SelectionGlow -> Page.Interface
     else -> Page.Settings
 }
 
@@ -261,7 +262,7 @@ fun AppRoot(vm: AppViewModel) {
     val langTag = I18n.tag
     val layoutDir = if (AppLang.isRtl(langTag)) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
     AntiBSTheme(ui.theme, st.adv.accent, appStyle, st.adv.fontFamily, st.adv.fontScalePct) {
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir, LocalSelectionGlow provides st.adv.selectionGlow) {
     // 1.0.55: every Compose haptic respects «Вибрация» (Настройки интерфейса); the system touch-feedback setting applies too.
     val hapticView = androidx.compose.ui.platform.LocalView.current
     val gatedHaptic = remember(hapticView, st.adv.haptics) { AppHaptics.feedback(hapticView, st.adv.haptics) }
@@ -486,7 +487,9 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
         else { delay(UiLogic.SPEED_CARD_HIDE_DELAY_MS); speedCardVisible = false }
     }
     // Fixed order: subscription order, auto-select entries hidden (1.0.8).
-    val groups = UiLogic.hostGroups(st.subscriptions, st.servers, ui.collapsedSubs)
+    // Keep every group's servers even when collapsed: the body stays composed while it animates closed (GroupReveal).
+    val groups = UiLogic.hostGroups(st.subscriptions, st.servers, emptySet())
+    val collapsedGroups = ui.collapsedSubs
     val nowSec = System.currentTimeMillis() / 1000
     var pingAsked by remember { mutableStateOf(false) }
     var pingStamp by remember { mutableStateOf(0L) }
@@ -614,13 +617,16 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         val scoped = HomeFilters.apply(g0.servers, activeTab, activeCountry)
                         val g = g0.copy(servers = ServerStyleLogic.sortServers(ServerStyleLogic.filter(scoped, sFilt, sFav) { pings[it] }, sSort) { pings[it] })
                         val sub = g.subscription
+                        val groupExpanded = (sub?.id ?: UiLogic.ORPHAN_GROUP) !in collapsedGroups
                         // «Серверы» (manual) is omitted entirely when empty — no blank card/header.
                         if (sub != null && sub.id == ProtocolSupport.MANUAL_SUB_ID && g.total == 0 && st.adv.hideEmptyManual &&
                             st.servers.none { it.subscriptionId == sub.id }) {
                             return@forEach
                         }
+                        item(key = if (sub != null) "sub-${sub.id}" else "sub-orphans") {
+                        ServerListCanvas {
                         if (sub != null) {
-                            item(key = "sub-${sub.id}") {
+                            run {
                                 // 1.0.55: long-press + drag to reorder subscriptions
                                 Box(Modifier.vReorderItem(vDrag, homeList, sub.id, dragHaptic) { d, t ->
                                     vm.moveSubscription(d, t, sp.subNewestFirst.value)
@@ -632,7 +638,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                     refreshing = sub.id in refreshing,
                                     pinging = UiLogic.subPinging(st.servers, sub.id, pinging),
                                     nowSec = nowSec,
-                                    expanded = g.expanded,
+                                    expanded = groupExpanded,
                                     onToggle = { vm.toggleSubCollapsed(sub.id) },
                                     onRefresh = { vm.refresh(sub.id) },
                                     onPing = { vm.pingSubscription(sub.id) },
@@ -661,12 +667,12 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                 )
                                 }
                             }
-                        } else if (g.total > 0 || !g.expanded) {
-                            item(key = "sub-orphans") {
+                        } else if (g.total > 0 || !groupExpanded) {
+                            run {
                                 SectionHeader(
                                     title = "Без подписки",
                                     count = g.total,
-                                    expanded = g.expanded,
+                                    expanded = groupExpanded,
                                     onToggle = { vm.toggleSubCollapsed(UiLogic.ORPHAN_GROUP) },
                                 )
                             }
@@ -675,25 +681,35 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         // the legacy persisted «host_grid» flag is still read/written but ignored).
                         val gid = sub?.id ?: UiLogic.ORPHAN_GROUP
                         val sg = st.adv.serverGrouping
+                        val hasHeader = sub != null || g.total > 0 || !groupExpanded
+                        GroupReveal(groupExpanded) {
+                        // One continuous list: no gaps between rows, settings-style dividers between them (none after the last).
+                        Column(Modifier.fillMaxWidth()) {
+                        if (hasHeader && g.servers.isNotEmpty()) ServerCanvasDivider()
                         // 2.0.6 (ABS): «Группировать по странам» — per subscription, with its own override
                         if (sg.isOn(gid) && g.servers.size > 1) {
                             val gs = sg.forSub(gid)
-                            net.antibs.client.data.ServerGrouping.group(g.servers, { it.name }, gs.sort, { pings[it.id] }).forEach { (code, list) ->
+                            net.antibs.client.data.ServerGrouping.group(g.servers, { it.name }, gs.sort, { pings[it.id] }).forEachIndexed { ci, (code, list) ->
+                                if (ci > 0) ServerCanvasDivider()
                                 val open = sg.isOpen(gid, code)
-                                item(key = "cg-$gid-$code") {
-                                    CountryHeader(code, list.size, open, net.antibs.client.data.ServerGrouping.bestPing(list.map { pings[it.id] }), gs.showPing) {
-                                        vm.setAdv { it.copy(serverGrouping = it.serverGrouping.toggle(gid, code)) }
-                                    }
+                                CountryHeader(code, list.size, open, net.antibs.client.data.ServerGrouping.bestPing(list.map { pings[it.id] }), gs.showPing) {
+                                    vm.setAdv { it.copy(serverGrouping = it.serverGrouping.toggle(gid, code)) }
                                 }
-                                if (open) items(list, key = { it.id }) { s ->
+                                if (open) list.forEach { s ->
+                                    ServerCanvasDivider()
                                     if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                                     else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                                 }
                             }
                         } else
-                        items(g.servers, key = { it.id }) { s ->
+                        g.servers.forEachIndexed { i, s ->
+                            if (i > 0) ServerCanvasDivider()
                             if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                             else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
+                        }
+                        }
+                        }
+                        }
                         }
                     }
                 }
@@ -1592,12 +1608,17 @@ internal fun SubCard(
     var menu by remember { mutableStateOf(ShotHooks.subMenuOpen) }
     val traffic = UiLogic.traffic(sub)
     val uri = LocalUriHandler.current
-    val shape = RoundedCornerShape(14.dp)
+    // Inside the unified server-list canvas the header is a square piece of the container (outer corners clipped by it).
+    val canvas = LocalServerCanvas.current
+    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (canvas) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape),
+        // The L-line lives on the group canvas; a standalone card keeps the faint outline only for «Классическая рамка».
+        modifier = Modifier.fillMaxWidth()
+            .then(if (!canvas && SelectionGlowLogic.isClassic(LocalSelectionGlow.current)) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape) else Modifier)
+
     ) {
         Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1790,12 +1811,28 @@ internal fun ServerRow(
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
+    val glowPrefs = LocalSelectionGlow.current
+    // Inside the unified server-list canvas rows are square pieces of one container (the canvas clips the outer corners).
+    val canvas = LocalServerCanvas.current
+    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
+    // No L-line on the selected server row any more: it keeps only a subtle background tint
+    // (+ the old full border when «Классическая рамка» is chosen). The L lives on the list canvas (group) only.
+    val classicSel = selected && SelectionGlowLogic.isClassic(glowPrefs)
+    val outline = when {
+        classicSel -> Modifier.border(2.dp, AntiBSColors.Blue, shape)
+        selected || canvas -> Modifier
+        else -> Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
+    }
     Surface(
         shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+        color = when {
+            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            canvas -> Color.Transparent
+            else -> MaterialTheme.colorScheme.surface
+        },
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.fillMaxWidth().border(if (selected) 2.dp else 1.dp, if (selected) AntiBSColors.Blue else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape).clickable(onClick = onClick),
+        modifier = modifier.fillMaxWidth().then(outline)
+            .clickable(onClick = onClick),
     ) {
         // 1.0.32: denser host rows (still ≥ 44dp touch via SwipeToDismiss / clickable).
         Row(Modifier.padding(start = 10.dp, end = 2.dp, top = if (compact) 3.dp else 4.dp, bottom = if (compact) 3.dp else 4.dp).heightIn(min = if (compact) 28.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2161,6 +2198,7 @@ private fun SettingsDetail(page: Page, vm: AppViewModel, ui: UiSettings, onBack:
         Page.Hwid -> HwidPage(vm, st, onBack)
         Page.PowerButton -> PowerButtonPage(vm, onBack)
         Page.TrafficBar -> TrafficBarPage(vm, onBack)
+        Page.SelectionGlow -> SelectionGlowPage(vm, onBack)
         else -> SettingsScaffold("Настройки", onBack) { TextButton(onClick = onBack) { Text("Назад") } }
     }
 }
@@ -2249,10 +2287,13 @@ internal fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 2.dp))
 }
 
-/** 2.0.8: main «Настройки» page → cards start collapsed (except the first); sub-pages start expanded. */
+/**
+ * 2.0.8: main «Настройки» page → cards start collapsed; sub-pages start expanded.
+ * (Fresh app start: every main-page section, «Настройки интерфейса» included, is collapsed. A manual expand / collapse is
+ * kept in [SettingsOpen] for the session; a settings-search hit expands its card via [expandSettingsCard].)
+ */
 internal val LocalCollapseByDefault = androidx.compose.runtime.compositionLocalOf { false }
 private val SettingsOpen = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
-private const val FIRST_OPEN = "Настройки интерфейса"
 
 /** Expand a collapsible settings card so a search hit (or deep link) is visible. */
 internal fun expandSettingsCard(title: String?, mainHub: Boolean) {
@@ -2269,11 +2310,12 @@ internal fun SettingsCard(title: String? = null, content: @Composable () -> Unit
     val shape = ssShape(style, 18.dp)
     val collapse = LocalCollapseByDefault.current
     val key = (if (collapse) "main:" else "sub:") + (title ?: "")
-    val open = title == null || (SettingsOpen[key] ?: (!collapse || title == FIRST_OPEN))
+    val open = title == null || (SettingsOpen[key] ?: !collapse)
     val view = androidx.compose.ui.platform.LocalView.current
     Surface(
         shape = shape, color = c.card,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (title != null) 6.dp else 4.dp)
+            .menuGlowLine(ssBottomStartRadius(style, 18.dp))
             .border(1.dp, c.cardBorder, shape),
     ) {
         Column {

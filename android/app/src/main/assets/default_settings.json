@@ -161,6 +161,13 @@
                 "color": "auto",
                 "gradient": "auto",
                 "color2": "auto"
+            },
+            "selectionGlow": {
+                "style": "glint",
+                "speed": "normal",
+                "color": "auto",
+                "serversLine": true,
+                "menusLine": true
             }
         },
         "autoDeleteUnreachableByUrl": {}

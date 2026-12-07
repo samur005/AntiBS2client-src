@@ -4,6 +4,7 @@ import android.os.Build
 import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
+import net.antibs.client.data.SelectionGlowStyle
 import net.antibs.client.data.SettingsBackup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -322,6 +323,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         SwitchRow("URL Тест", a.homeUrlTest, subtitle = "Google, Telegram, Запретgram, YouTube") { v -> vm.setAdv { it.copy(homeUrlTest = v) } }
                         NavRow("Кнопка питания", PowerButtonLogic.colorLabel(a.powerButton.color) + " · " + net.antibs.client.data.PowerButtonStyle.effectLabel(a.powerButton.effect), subtitle = "Цвет, текст, живые эффекты, анимация") { open("PowerButton") }
                         NavRow("Полоса трафика", "${a.trafficBar.heightDp} dp · " + TrafficBarLogic.colorLabel(a.trafficBar.color) + " · " + TrafficBarLogic.gradientLabel(a.trafficBar.gradient), subtitle = "Высота, цвет и градиент полосы на карточке подписки") { open("TrafficBar") }
+                        NavRow("Выделение списков", SelectionGlowStyle.styleLabel(a.selectionGlow.style) + " · " + SelectionGlowStyle.speedLabel(a.selectionGlow.speed) + " · " + SelectionGlowLogic.colorLabel(a.selectionGlow.color), subtitle = "Светящаяся линия слева и снизу у списка серверов и в меню: стиль, скорость, цвет") { open("SelectionGlow") }
                         NavRow("Остаток подписки", if (a.subRemain.show) "Показывать" else "Скрыт", subtitle = "Дни и трафик внизу карточки подключения") { open("SubRemain") }
                     }
                     SettingsCard("Список серверов") {
