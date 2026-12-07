@@ -18,6 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxWidth
+import kotlin.math.roundToInt
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -207,5 +210,65 @@ internal fun DrawScope.drawSelectionL(
         drawPath(seg, color.copy(alpha = (a * 0.16f * boost).coerceAtMost(1f)), style = Stroke(width = glowW * (1f + 0.3f * g), cap = StrokeCap.Round))
         drawPath(seg, color.copy(alpha = (a * 0.32f * boost).coerceAtMost(1f)), style = Stroke(width = glowW2, cap = StrokeCap.Round))
         drawPath(seg, c.copy(alpha = (a * (0.92f + 0.08f * g)).coerceAtMost(1f)), style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
+}
+
+/** Screenshot tests: pin the expand/collapse progress of group bodies (0 = collapsed, 1 = expanded); null = animate. */
+internal object GroupRevealHooks {
+    @JvmField var fixedProgress: Float? = null
+}
+
+/**
+ * Body of an expandable Home group (subscription / «Без подписки»): its height animates 0 → full when the group opens and
+ * back when it closes, clipping the content, so an L-line drawn around the whole group extends down / retracts with it.
+ * Honours the system «Убрать анимацию» and [GroupRevealHooks.fixedProgress].
+ */
+@Composable
+internal fun GroupReveal(
+    expanded: Boolean,
+    prefs: SelectionGlowStyle = LocalSelectionGlow.current,
+    content: @Composable () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val motionOk = remember(ctx) { PowerButtonLogic.motionOk(ctx) }
+    val dur = if (motionOk) (SelectionGlowLogic.switchMs(prefs.speed) * 3 / 2) else 0
+    val animated by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(dur, easing = FastOutSlowInEasing),
+        label = "groupReveal",
+    )
+    val progress = GroupRevealHooks.fixedProgress ?: animated
+    if (progress <= 0.001f) return
+    androidx.compose.ui.layout.Layout(
+        content = content,
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        val full = placeables.sumOf { it.height }
+        val h = (full * progress.coerceIn(0f, 1f)).roundToInt()
+        layout(constraints.maxWidth, h) {
+            var y = 0
+            placeables.forEach { p -> p.place(0, y); y += p.height }
+        }
+    }
+}
+
+/**
+ * L-line around a whole Home group (header card + its expanded server rows). Same style / speed / colour settings as the
+ * server selection; calm (no running glint, very slow breath) like the subscription card.
+ */
+@Composable
+internal fun Modifier.groupGlowLine(
+    corner: Dp = 14.dp,
+    prefs: SelectionGlowStyle = LocalSelectionGlow.current,
+): Modifier = composed {
+    val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = true, speed = prefs.speed, factor = 2)
+    if (SelectionGlowLogic.isClassic(prefs)) this
+    else {
+        val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
+        this.drawWithContent {
+            drawContent()
+            drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
+        }
     }
 }

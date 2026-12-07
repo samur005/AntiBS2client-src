@@ -93,6 +93,41 @@ class SelectionGlowShotsTest {
         }
     }
 
+    @Composable
+    private fun groups(firstProgress: Float) {
+        val ok = Color(0xFF22C55E)
+        CompositionLocalProvider(LocalSelectionGlow provides SelectionGlowStyle()) {
+          Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GroupRevealHooks.fixedProgress = if (firstProgress >= 1f) null else firstProgress
+            Column(Modifier.fillMaxWidth().groupGlowLine(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SubCard(sub, realServers = 10, refreshing = false, pinging = false, nowSec = 1_762_732_800, expanded = true,
+                    onToggle = {}, onRefresh = {}, onPing = {}, onDelete = {}, onCopy = {})
+                GroupReveal(true) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        ServerRow(flag = "⚡", title = "Автовыбор сервера", subtitle = "", badge = "Автовыбор", ping = "77 мс", pingColor = ok, selected = false, compact = false, onClick = {})
+                        ServerRow(flag = "🇩🇪", title = "Франкфурт", subtitle = "", badge = "VLESS Reality", ping = "41 мс", pingColor = ok, selected = false, compact = false, onClick = {})
+                        ServerRow(flag = "🇫🇮", title = "Финляндия", subtitle = "", badge = "VLESS Reality", ping = "92 мс", pingColor = ok, selected = true, compact = false, onClick = {})
+                        ServerRow(flag = "🇳🇱", title = "Нидерланды", subtitle = "", badge = "Hysteria2", ping = "118 мс", pingColor = ok, selected = false, compact = false, onClick = {})
+                    }
+                }
+            }
+            GroupRevealHooks.fixedProgress = null
+            Column(Modifier.fillMaxWidth().groupGlowLine(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SubCard(sub.copy(id = "s2", title = "Рабочая подписка"), realServers = 5, refreshing = false, pinging = false, nowSec = 1_762_732_800, expanded = false,
+                    onToggle = {}, onRefresh = {}, onPing = {}, onDelete = {}, onCopy = {})
+                GroupReveal(false) {
+                    ServerRow(flag = "🇩🇪", title = "Франкфурт", subtitle = "", badge = "VLESS Reality", ping = "41 мс", pingColor = ok, selected = false, compact = false, onClick = {})
+                }
+            }
+          }
+        }
+    }
+
+    @Test fun groupExpandedDark() = shot(ThemeMode.DARK, "group_expanded_dark", phase = 0.45f) { groups(1f) }
+    @Test fun groupExpandedLight() = shot(ThemeMode.LIGHT, "group_expanded_light", phase = 0.45f) { groups(1f) }
+    @Test fun groupMidDark() = shot(ThemeMode.DARK, "group_mid_expand_dark", phase = 0.45f) { groups(0.45f) }
+    @Test fun groupMidLight() = shot(ThemeMode.LIGHT, "group_mid_expand_light", phase = 0.45f) { groups(0.45f) }
+
     @Test fun selectedDark() = shot(ThemeMode.DARK, "selected_dark", phase = 0.45f) { homeList(false) }
     @Test fun selectedLight() = shot(ThemeMode.LIGHT, "selected_light", phase = 0.45f) { homeList(false) }
     @Test fun compactDark() = shot(ThemeMode.DARK, "compact_dark", phase = 0.45f) { homeList(true) }

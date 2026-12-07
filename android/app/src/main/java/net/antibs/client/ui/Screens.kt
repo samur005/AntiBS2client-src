@@ -486,7 +486,9 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
         else { delay(UiLogic.SPEED_CARD_HIDE_DELAY_MS); speedCardVisible = false }
     }
     // Fixed order: subscription order, auto-select entries hidden (1.0.8).
-    val groups = UiLogic.hostGroups(st.subscriptions, st.servers, ui.collapsedSubs)
+    // Keep every group's servers even when collapsed: the body stays composed while it animates closed (GroupReveal).
+    val groups = UiLogic.hostGroups(st.subscriptions, st.servers, emptySet())
+    val collapsedGroups = ui.collapsedSubs
     val nowSec = System.currentTimeMillis() / 1000
     var pingAsked by remember { mutableStateOf(false) }
     var pingStamp by remember { mutableStateOf(0L) }
@@ -614,13 +616,19 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         val scoped = HomeFilters.apply(g0.servers, activeTab, activeCountry)
                         val g = g0.copy(servers = ServerStyleLogic.sortServers(ServerStyleLogic.filter(scoped, sFilt, sFav) { pings[it] }, sSort) { pings[it] })
                         val sub = g.subscription
+                        val groupExpanded = (sub?.id ?: UiLogic.ORPHAN_GROUP) !in collapsedGroups
                         // «Серверы» (manual) is omitted entirely when empty — no blank card/header.
                         if (sub != null && sub.id == ProtocolSupport.MANUAL_SUB_ID && g.total == 0 && st.adv.hideEmptyManual &&
                             st.servers.none { it.subscriptionId == sub.id }) {
                             return@forEach
                         }
+                        item(key = if (sub != null) "sub-${sub.id}" else "sub-orphans") {
+                        Column(
+                            Modifier.fillMaxWidth().groupGlowLine(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
                         if (sub != null) {
-                            item(key = "sub-${sub.id}") {
+                            run {
                                 // 1.0.55: long-press + drag to reorder subscriptions
                                 Box(Modifier.vReorderItem(vDrag, homeList, sub.id, dragHaptic) { d, t ->
                                     vm.moveSubscription(d, t, sp.subNewestFirst.value)
@@ -632,7 +640,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                     refreshing = sub.id in refreshing,
                                     pinging = UiLogic.subPinging(st.servers, sub.id, pinging),
                                     nowSec = nowSec,
-                                    expanded = g.expanded,
+                                    expanded = groupExpanded,
                                     onToggle = { vm.toggleSubCollapsed(sub.id) },
                                     onRefresh = { vm.refresh(sub.id) },
                                     onPing = { vm.pingSubscription(sub.id) },
@@ -661,12 +669,12 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                 )
                                 }
                             }
-                        } else if (g.total > 0 || !g.expanded) {
-                            item(key = "sub-orphans") {
+                        } else if (g.total > 0 || !groupExpanded) {
+                            run {
                                 SectionHeader(
                                     title = "Без подписки",
                                     count = g.total,
-                                    expanded = g.expanded,
+                                    expanded = groupExpanded,
                                     onToggle = { vm.toggleSubCollapsed(UiLogic.ORPHAN_GROUP) },
                                 )
                             }
@@ -675,25 +683,29 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         // the legacy persisted «host_grid» flag is still read/written but ignored).
                         val gid = sub?.id ?: UiLogic.ORPHAN_GROUP
                         val sg = st.adv.serverGrouping
+                        GroupReveal(groupExpanded) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         // 2.0.6 (ABS): «Группировать по странам» — per subscription, with its own override
                         if (sg.isOn(gid) && g.servers.size > 1) {
                             val gs = sg.forSub(gid)
                             net.antibs.client.data.ServerGrouping.group(g.servers, { it.name }, gs.sort, { pings[it.id] }).forEach { (code, list) ->
                                 val open = sg.isOpen(gid, code)
-                                item(key = "cg-$gid-$code") {
-                                    CountryHeader(code, list.size, open, net.antibs.client.data.ServerGrouping.bestPing(list.map { pings[it.id] }), gs.showPing) {
-                                        vm.setAdv { it.copy(serverGrouping = it.serverGrouping.toggle(gid, code)) }
-                                    }
+                                CountryHeader(code, list.size, open, net.antibs.client.data.ServerGrouping.bestPing(list.map { pings[it.id] }), gs.showPing) {
+                                    vm.setAdv { it.copy(serverGrouping = it.serverGrouping.toggle(gid, code)) }
                                 }
-                                if (open) items(list, key = { it.id }) { s ->
+                                if (open) list.forEach { s ->
                                     if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                                     else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                                 }
                             }
                         } else
-                        items(g.servers, key = { it.id }) { s ->
+                        g.servers.forEach { s ->
                             if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                             else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
+                        }
+                        }
+                        }
+                        }
                         }
                     }
                 }
@@ -1600,7 +1612,7 @@ internal fun SubCard(
         // L-glow styles draw their own left+bottom line; the full faint outline stays for «Классическая рамка».
         modifier = Modifier.fillMaxWidth()
             .then(if (SelectionGlowLogic.isClassic(LocalSelectionGlow.current)) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape) else Modifier)
-            .subscriptionGlowLine(14.dp),
+
     ) {
         Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
