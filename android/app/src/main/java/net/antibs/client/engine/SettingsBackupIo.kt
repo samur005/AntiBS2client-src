@@ -25,8 +25,11 @@ object SettingsBackupIo {
         hostGrid = st.hostGrid,
         pingTimeoutMs = st.pingTimeoutMs,
         qwdttDns = st.qwdttDns,
+        qwdttDnsCustom = st.qwdttDnsCustom,
         qwdttObfs = st.qwdttObfs,
         qwdttTurnTcp = st.qwdttTurnTcp,
+        qwdttAuth = st.qwdttAuth,
+        qwdttWorkers = st.qwdttWorkers,
         relayHashSource = st.relayHashSource,
         relayHashCount = st.relayHashCount,
         defaultQwdttMode = st.defaultQwdttMode,
@@ -74,8 +77,11 @@ object SettingsBackupIo {
         hostGrid = p.hostGrid,
         pingTimeoutMs = p.pingTimeoutMs,
         qwdttDns = p.qwdttDns,
+        qwdttDnsCustom = p.qwdttDnsCustom,
         qwdttObfs = p.qwdttObfs,
         qwdttTurnTcp = p.qwdttTurnTcp,
+        qwdttAuth = p.qwdttAuth,
+        qwdttWorkers = p.qwdttWorkers,
         relayHashSource = p.relayHashSource,
         relayHashCount = p.relayHashCount,
         defaultQwdttMode = p.defaultQwdttMode,
@@ -98,8 +104,11 @@ object SettingsBackupIo {
             before.xrayTun != after.xrayTun ||
             before.bypassLan != after.bypassLan ||
             before.qwdttDns != after.qwdttDns ||
+            before.qwdttDnsCustom != after.qwdttDnsCustom ||
             before.qwdttObfs != after.qwdttObfs ||
             before.qwdttTurnTcp != after.qwdttTurnTcp ||
+            before.qwdttAuth != after.qwdttAuth ||
+            before.qwdttWorkers != after.qwdttWorkers ||
             before.adv != after.adv
 
     fun parseFlexible(text: String): Result<SettingsBackup> {

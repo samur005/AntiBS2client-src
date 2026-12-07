@@ -27,6 +27,8 @@ class QwdttEngine(
     private val dns: String,
     private val obfs: String,
     private val turnTcp: Boolean,
+    private val authMode: String = QwdttOptions.AUTH_TEAMS,
+    private val globalWorkers: Int = 9,
     private val onWgConfig: (WgConfig) -> Unit,
     private val onFatal: (String) -> Unit,
 ) {
@@ -67,15 +69,19 @@ class QwdttEngine(
     fun start() {
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libqwdtt.so")
         if (!bin.exists()) throw IllegalStateException("qWDTT binary missing: ${bin.absolutePath}")
-        val hs = hashes()
-        if (hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: в подписке их нет. Войдите в VK в Настройки → Деплой протоколов (хеш создастся сам) или укажите хеши вручную")
+        val auth = QwdttOptions.normalizeAuth(authMode)
+        val teams = auth == QwdttOptions.AUTH_TEAMS
+        val hs = if (teams) listOf(QwdttOptions.TEAMS_PLACEHOLDER) else hashes()
+        if (!teams && hs.isEmpty()) throw IllegalStateException("Нет VK-хешей: в подписке их нет. Войдите в VK в Настройки → Деплой протоколов (хеш создастся сам) или укажите хеши вручную")
+        if (auth == QwdttOptions.AUTH_ACCOUNT && !accountAuth()) {
+            throw IllegalStateException("Режим «VK аккаунт»: привяжите аккаунт VK в Настройки → Деплой протоколов")
+        }
         if (profile.password.isBlank()) throw IllegalStateException("В профиле qWDTT нет пароля")
         writeCaptchaProfile()
         val deviceId = android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
-        val account = accountAuth()
-        val workers = workersFor(profile.workers, hs.size, account)
-        val cmd = commandArgs(bin.absolutePath, profile.peer, hs, workers, profile.port, deviceId, profile.password, dns, obfs, turnTcp, account)
-        VpnState.log("[qWDTT] запуск: peer=${profile.peer} hashes=${hs.size} workers=$workers port=${profile.port} auth=${if (account) "account" else "anonymous"}")
+        val workers = workersFor(QwdttOptions.effectiveWorkers(profile.workers, globalWorkers, auth), hs.size, auth == QwdttOptions.AUTH_ACCOUNT, teams)
+        val cmd = commandArgs(bin.absolutePath, profile.peer, hs, workers, profile.port, deviceId, profile.password, dns, obfs, turnTcp, auth, File(ctx.filesDir, "teams_creds.json").absolutePath)
+        VpnState.log("[qWDTT] запуск: peer=${profile.peer} hashes=${hs.size} workers=$workers port=${profile.port} auth=$auth dns=$dns obfs=$obfs")
         val pb = ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = ctx.applicationInfo.nativeLibraryDir
         val p = pb.start()
@@ -214,9 +220,14 @@ class QwdttEngine(
             (profile.hashes.ifBlank { globalHashes }.ifBlank { accountHashes })
                 .split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
 
-        fun workersFor(requested: Int, hashCount: Int, account: Boolean): Int {
+        fun workersFor(requested: Int, hashCount: Int, account: Boolean, teams: Boolean = false): Int {
             val maxAnonymous = (hashCount.coerceAtLeast(1) * 9 * 3).coerceAtLeast(1)
-            val max = if (account) 4 else maxAnonymous
+            // Account quota in this client stays 4 (existing behaviour). Teams: 9..54, step 9 (Go client).
+            val max = when {
+                account -> 4
+                teams -> 54
+                else -> maxAnonymous.coerceAtMost(162)
+            }
             return requested.coerceIn(1, max)
         }
 
@@ -231,23 +242,29 @@ class QwdttEngine(
             dns: String,
             obfs: String,
             turnTcp: Boolean,
-            account: Boolean,
+            auth: String,
+            teamsCache: String,
         ): List<String> {
+            val mode = QwdttOptions.normalizeAuth(auth)
             val cmd = mutableListOf(
                 bin,
                 "-peer", peer,
-                "-vk", hashes.joinToString(","),
+                "-vk", hashes.joinToString(",").ifBlank { QwdttOptions.TEAMS_PLACEHOLDER },
                 "-n", workers.toString(),
                 "-listen", "127.0.0.1:$port",
                 "-device-id", deviceId,
                 "-password", password,
                 "-captcha-mode", "auto",
-                "-vk-auth", if (account) "account" else "anonymous",
+                "-vk-auth", mode,
                 "-vk-anon-path", "vkcalls",
                 "-go-dns", dns,
-                "-obfs", obfs,
+                "-obfs", QwdttOptions.normalizeCall(obfs),
                 "-mode", "vpn",
             )
+            if (mode == QwdttOptions.AUTH_TEAMS && teamsCache.isNotBlank()) {
+                cmd.add("-teams-cache")
+                cmd.add(teamsCache)
+            }
             if (turnTcp) cmd.add("-turn-tcp")
             return cmd
         }

@@ -392,8 +392,19 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                             Button(onClick = { vm.setQwdtt(vkHashes = hashes) }) { Text("Сохранить хеши") }
                         }
                         RowDivider()
-                        NavRow("DNS для qWDTT", when (st.qwdttDns) { "cloudflare" -> "Cloudflare"; "google" -> "Google"; else -> "Яндекс" }, dropdown = true) { dialog = "qdns" }
-                        NavRow("Обфускация", if (st.qwdttObfs == "video") "video" else "audio", dropdown = true) { dialog = "qobfs" }
+                        NavRow("Режим авторизации", net.antibs.client.engine.QwdttOptions.authLabel(st.qwdttAuth), dropdown = true,
+                            subtitle = if (net.antibs.client.engine.QwdttOptions.normalizeAuth(st.qwdttAuth) == net.antibs.client.engine.QwdttOptions.AUTH_TEAMS)
+                                "Анонимный гость VK Teams: ссылка на звонок и вход в VK не нужны"
+                            else "Вход через привязанный аккаунт VK") { dialog = "qauth" }
+                        NavRow("Потоки", "${st.qwdttWorkers}", dropdown = true,
+                            subtitle = "Число потоков Go-клиента (-n). В VK Teams кратно 9, от 9 до 54") { dialog = "qworkers" }
+                        NavRow("DNS для qWDTT", net.antibs.client.engine.QwdttOptions.dnsLabel(st.qwdttDns, st.qwdttDnsCustom), dropdown = true) { dialog = "qdns" }
+                        if (st.qwdttDns == "custom" || st.qwdttDns == "doh-custom") {
+                            NavRow(if (st.qwdttDns == "doh-custom") "Адрес своего DoH" else "Адрес своего DNS",
+                                st.qwdttDnsCustom.ifBlank { "не задан" }) { dialog = "qdnscustom" }
+                        }
+                        NavRow("Режим звонка", net.antibs.client.engine.QwdttOptions.callLabel(st.qwdttObfs), dropdown = true,
+                            subtitle = net.antibs.client.engine.QwdttOptions.callHint(st.qwdttObfs)) { dialog = "qobfs" }
                         SwitchRow("TURN по TCP", st.qwdttTurnTcp) { vm.setQwdtt(turnTcp = it) }
                         NavRow("Деплой протоколов", subtitle = "VK / MAX, хеши, установка на VPS") { open("DeployProtocols") }
                     }
@@ -484,9 +495,30 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
         "about" -> AboutDialog { dialog = null }
         "mode" -> ChoiceDialog("Режим работы", listOf("vpn" to "VPN — весь трафик устройства", "proxy" to "Прокси — только SOCKS/HTTP"), a.mode,
             { v -> vm.setAdvTunnel { it.copy(mode = v) } }, { dialog = null })
-        "qdns" -> ChoiceDialog("DNS для qWDTT", listOf("yandex" to "Яндекс", "cloudflare" to "Cloudflare", "google" to "Google"), st.qwdttDns,
+        "qauth" -> ChoiceDialog("Режим авторизации qWDTT", net.antibs.client.engine.QwdttOptions.authChoices,
+            net.antibs.client.engine.QwdttOptions.normalizeAuth(st.qwdttAuth), { vm.setQwdtt(auth = it) }, { dialog = null })
+        "qworkers" -> ChoiceDialog("Потоки qWDTT", net.antibs.client.engine.QwdttOptions.workerChoices.map { "$it" to "$it" },
+            "${st.qwdttWorkers}", { vm.setQwdtt(workers = it.toInt()) }, { dialog = null })
+        "qdns" -> ChoiceDialog("DNS для qWDTT", net.antibs.client.engine.QwdttOptions.dnsChoices, st.qwdttDns,
             { vm.setQwdtt(dns = it) }, { dialog = null })
-        "qobfs" -> ChoiceDialog("Обфускация qWDTT", listOf("audio" to "audio", "video" to "video"), st.qwdttObfs, { vm.setQwdtt(obfs = it) }, { dialog = null })
+        "qdnscustom" -> {
+            var text by remember { mutableStateOf(st.qwdttDnsCustom) }
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text(if (st.qwdttDns == "doh-custom") "Свой DoH" else "Свой DNS") },
+                text = {
+                    OutlinedTextField(
+                        text, { text = it },
+                        label = { Text(if (st.qwdttDns == "doh-custom") "https://…/dns-query" else "IP через запятую") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    )
+                },
+                confirmButton = { TextButton(onClick = { vm.setQwdtt(dnsCustom = text.trim()); dialog = null }) { Text("Сохранить") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Отмена") } },
+            )
+        }
+        "qobfs" -> ChoiceDialog("Режим звонка qWDTT", net.antibs.client.engine.QwdttOptions.callChoices,
+            net.antibs.client.engine.QwdttOptions.normalizeCall(st.qwdttObfs), { vm.setQwdtt(obfs = it) }, { dialog = null })
         "opGlobe", "opMap" -> {
             val isMap = dialog == "opMap"
             ChoiceDialog(if (isMap) "Прозрачность океана на карте" else "Прозрачность океана на глобусе",

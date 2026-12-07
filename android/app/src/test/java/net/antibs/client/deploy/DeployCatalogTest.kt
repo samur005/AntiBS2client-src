@@ -34,9 +34,10 @@ class DeployCatalogTest {
 
     @Test fun qwdttCommandUsesAccountAuthAndCapsWorkers() {
         val hs = listOf("abcdefghijklmnop")
-        val anon = QwdttEngine.commandArgs("bin", "peer:56000", hs, 9, 9000, "dev", "pw", "yandex", "audio", false, account = false)
-        assertEquals("anonymous", anon[anon.indexOf("-vk-auth") + 1])
-        val acc = QwdttEngine.commandArgs("bin", "peer:56000", hs, 4, 9000, "dev", "pw", "yandex", "audio", true, account = true)
+        val anon = QwdttEngine.commandArgs("bin", "peer:56000", hs, 9, 9000, "dev", "pw", "yandex", "audio", false, auth = "anonymous", teamsCache = "")
+        // anonymous VK-calls path is no longer selectable: anything but "account" is VK Teams
+        assertEquals("teams", anon[anon.indexOf("-vk-auth") + 1])
+        val acc = QwdttEngine.commandArgs("bin", "peer:56000", hs, 4, 9000, "dev", "pw", "yandex", "audio", true, auth = "account", teamsCache = "")
         assertEquals("account", acc[acc.indexOf("-vk-auth") + 1])
         assertTrue("-turn-tcp" in acc)
         assertEquals(4, QwdttEngine.workersFor(16, 2, account = true))

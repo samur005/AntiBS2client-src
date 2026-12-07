@@ -40,9 +40,17 @@ data class AppState(
     /** 1.0.18: user-set HWID (empty = use [hwid]). Exported/imported when set. */
     val customHwid: String = "",
     val vkHashes: String = "",
-    val qwdttDns: String = "yandex",
-    val qwdttObfs: String = "audio",
+    /** Go -go-dns preset. Default: Yandex DoH. */
+    val qwdttDns: String = "doh-yandex",
+    /** Custom DNS IP list or DoH URL when [qwdttDns] is custom / doh-custom. */
+    val qwdttDnsCustom: String = "",
+    /** Call mask: audio (voice) | video. Default video. */
+    val qwdttObfs: String = "video",
     val qwdttTurnTcp: Boolean = false,
+    /** teams | account. Default VK Teams anonymous guest. */
+    val qwdttAuth: String = "teams",
+    /** Streams (-n). 0 = use profile/link workers (default 9). */
+    val qwdttWorkers: Int = 9,
     /** manual | auto — hashes for new qWDTT / related profiles when the link does not set them. */
     val relayHashSource: String = "manual",
     val relayHashCount: Int = 1,
@@ -166,11 +174,15 @@ class AppStore(context: Context) {
     fun bypassLan(): Boolean = snapshot().bypassLan
     fun setBypassLan(v: Boolean) = save(snapshot().copy(bypassLan = v))
 
-    fun setQwdttOptions(vkHashes: String? = null, dns: String? = null, obfs: String? = null, turnTcp: Boolean? = null) {
+    fun setQwdttOptions(vkHashes: String? = null, dns: String? = null, obfs: String? = null, turnTcp: Boolean? = null,
+                        auth: String? = null, workers: Int? = null, dnsCustom: String? = null) {
         val c = snapshot()
         save(c.copy(
             vkHashes = vkHashes ?: c.vkHashes, qwdttDns = dns ?: c.qwdttDns,
             qwdttObfs = obfs ?: c.qwdttObfs, qwdttTurnTcp = turnTcp ?: c.qwdttTurnTcp,
+            qwdttAuth = auth ?: c.qwdttAuth,
+            qwdttWorkers = (workers ?: c.qwdttWorkers).coerceIn(1, 54),
+            qwdttDnsCustom = dnsCustom ?: c.qwdttDnsCustom,
         ))
     }
 

@@ -561,12 +561,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         applySettingsBackup(b)
     }
-    fun setQwdtt(vkHashes: String? = null, dns: String? = null, obfs: String? = null, turnTcp: Boolean? = null) = push {
+    fun setQwdtt(vkHashes: String? = null, dns: String? = null, obfs: String? = null, turnTcp: Boolean? = null,
+                 auth: String? = null, workers: Int? = null, dnsCustom: String? = null) = push {
         it.copy(
             vkHashes = vkHashes ?: it.vkHashes,
             qwdttDns = dns ?: it.qwdttDns,
             qwdttObfs = obfs ?: it.qwdttObfs,
             qwdttTurnTcp = turnTcp ?: it.qwdttTurnTcp,
+            qwdttAuth = auth ?: it.qwdttAuth,
+            qwdttWorkers = (workers ?: it.qwdttWorkers).coerceIn(1, 54),
+            qwdttDnsCustom = dnsCustom ?: it.qwdttDnsCustom,
         )
     }
 
@@ -1063,8 +1067,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         return qwdttPingGate.withPermit {
             withContext(Dispatchers.IO) {
-                net.antibs.client.engine.QwdttPing.run(getApplication(), q, st.vkHashes, st.qwdttDns, st.qwdttObfs, st.qwdttTurnTcp,
-                    net.antibs.client.engine.QwdttPing.timeoutFor(timeoutMs))
+                net.antibs.client.engine.QwdttPing.run(
+                    getApplication(), q, st.vkHashes,
+                    net.antibs.client.engine.QwdttOptions.goDnsArg(st.qwdttDns, st.qwdttDnsCustom),
+                    st.qwdttObfs, st.qwdttTurnTcp,
+                    net.antibs.client.engine.QwdttPing.timeoutFor(timeoutMs),
+                    st.qwdttAuth,
+                )
             }
         }
     }

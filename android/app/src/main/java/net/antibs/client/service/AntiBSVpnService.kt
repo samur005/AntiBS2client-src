@@ -326,7 +326,12 @@ class AntiBSVpnService : VpnService() {
         val p = entry.qwdtt!!
         val st = store.snapshot()
         val engine = QwdttEngine(
-            ctx = this, profile = p, globalHashes = st.vkHashes, dns = st.qwdttDns, obfs = st.qwdttObfs, turnTcp = st.qwdttTurnTcp,
+            ctx = this, profile = p, globalHashes = st.vkHashes,
+            dns = net.antibs.client.engine.QwdttOptions.goDnsArg(st.qwdttDns, st.qwdttDnsCustom),
+            obfs = net.antibs.client.engine.QwdttOptions.normalizeCall(st.qwdttObfs),
+            turnTcp = st.qwdttTurnTcp,
+            authMode = st.qwdttAuth,
+            globalWorkers = st.qwdttWorkers,
             onWgConfig = wg@{ wg ->
                 if (!isCurrent(gen)) return@wg
                 try {
