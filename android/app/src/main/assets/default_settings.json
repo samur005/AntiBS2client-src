@@ -19,6 +19,8 @@
         "qwdttDns": "doh-yandex",
         "qwdttObfs": "video",
         "qwdttAuth": "teams",
+        "qwdttService": "vk",
+        "qwdttVkAuth": "teams",
         "qwdttWorkers": 9,
         "qwdttTurnTcp": false,
         "autoUpdateCheck": true,

@@ -96,7 +96,12 @@ data class BackupPrefs(
     val qwdttDnsCustom: String = "",
     val qwdttObfs: String = "video",
     val qwdttTurnTcp: Boolean = false,
+    /** Effective mode: teams | account | max (2.3.10 format: max = service MAX). */
     val qwdttAuth: String = "teams",
+    /** New format: vk | max. null = old backup → derived from [qwdttAuth]. */
+    val qwdttService: String? = null,
+    /** New format: teams | account — VK mode to restore when switching MAX → VK. null = old backup. */
+    val qwdttVkAuth: String? = null,
     val qwdttWorkers: Int = 9,
     val relayHashSource: String = "manual",
     val relayHashCount: Int = 1,

@@ -383,9 +383,13 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         SwitchRow("Сниффинг пакетов", a.sniffing, subtitle = "http/tls/quic — нужен для доменных правил и блокировки рекламы") { v -> vm.setAdvTunnel { it.copy(sniffing = v) } }
                         SwitchNavRow("Шум (Noise)", "UDP: Hysteria2 / mKCP", a.noise, { v -> vm.setAdvTunnel { it.copy(noise = v) } }) { open("Noise") }
                     }
-                    SettingsCard("qWDTT (VK TURN)") {
-                        NavRow("Режим авторизации", net.antibs.client.engine.QwdttOptions.authLabel(st.qwdttAuth), dropdown = true,
-                            subtitle = net.antibs.client.engine.QwdttOptions.authHint(st.qwdttAuth)) { dialog = "qauth" }
+                    SettingsCard(net.antibs.client.engine.QwdttOptions.SECTION_TITLE) {
+                        NavRow("Сервис для подключения", net.antibs.client.engine.QwdttOptions.serviceLabel(st.qwdttAuth), dropdown = true,
+                            subtitle = net.antibs.client.engine.QwdttOptions.serviceHint(st.qwdttAuth)) { dialog = "qservice" }
+                        if (net.antibs.client.engine.QwdttOptions.serviceOf(st.qwdttAuth) == net.antibs.client.engine.QwdttOptions.SERVICE_VK) {
+                            NavRow("Режим авторизации", net.antibs.client.engine.QwdttOptions.vkAuthLabel(st.qwdttAuth, st.qwdttVkAuth), dropdown = true,
+                                subtitle = net.antibs.client.engine.QwdttOptions.vkAuthHint(st.qwdttAuth, st.qwdttVkAuth)) { dialog = "qauth" }
+                        }
                         QwdttAccountRows(vm, st)
                         RowDivider()
                         NavRow("Потоки", "${st.qwdttWorkers}", dropdown = true,
@@ -488,8 +492,11 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
         "about" -> AboutDialog { dialog = null }
         "mode" -> ChoiceDialog("Режим работы", listOf("vpn" to "VPN — весь трафик устройства", "proxy" to "Прокси — только SOCKS/HTTP"), a.mode,
             { v -> vm.setAdvTunnel { it.copy(mode = v) } }, { dialog = null })
-        "qauth" -> ChoiceDialog("Режим авторизации qWDTT", net.antibs.client.engine.QwdttOptions.authChoices,
-            net.antibs.client.engine.QwdttOptions.normalizeAuth(st.qwdttAuth), { vm.setQwdtt(auth = it) }, { dialog = null })
+        "qservice" -> ChoiceDialog("Сервис для подключения qWDTT", net.antibs.client.engine.QwdttOptions.serviceChoices,
+            net.antibs.client.engine.QwdttOptions.serviceOf(st.qwdttAuth),
+            { v -> vm.setQwdtt(auth = net.antibs.client.engine.QwdttOptions.authForService(v, st.qwdttVkAuth)); dialog = null }, { dialog = null })
+        "qauth" -> ChoiceDialog("Режим авторизации qWDTT", net.antibs.client.engine.QwdttOptions.vkAuthChoices,
+            net.antibs.client.engine.QwdttOptions.vkAuthOf(st.qwdttAuth, st.qwdttVkAuth), { vm.setQwdtt(auth = it); dialog = null }, { dialog = null })
         "qworkers" -> ChoiceDialog("Потоки qWDTT", net.antibs.client.engine.QwdttOptions.workerChoices.map { "$it" to "$it" },
             "${st.qwdttWorkers}", { vm.setQwdtt(workers = it.toInt()) }, { dialog = null })
         "qdns" -> ChoiceDialog("DNS для qWDTT", net.antibs.client.engine.QwdttOptions.dnsChoices, st.qwdttDns,
