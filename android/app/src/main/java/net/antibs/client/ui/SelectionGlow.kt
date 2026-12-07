@@ -22,6 +22,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxWidth
 import kotlin.math.roundToInt
 import androidx.compose.ui.composed
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -106,7 +109,7 @@ internal fun Modifier.subscriptionGlowLine(
 ): Modifier = composed {
     val st = SelectionGlowStyle.normalizeStyle(prefs.style)
     val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = st != SelectionGlowStyle.STYLE_GLINT, speed = prefs.speed, factor = 2)
-    if (SelectionGlowLogic.isClassic(prefs)) this
+    if (SelectionGlowLogic.isClassic(prefs) || !prefs.serversLine) this
     else {
         val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
         this.drawWithContent {
@@ -267,7 +270,7 @@ internal fun Modifier.groupGlowLine(
 ): Modifier = composed {
     val st = SelectionGlowStyle.normalizeStyle(prefs.style)
     val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = st != SelectionGlowStyle.STYLE_GLINT, speed = prefs.speed, factor = 2)
-    if (SelectionGlowLogic.isClassic(prefs)) this
+    if (SelectionGlowLogic.isClassic(prefs) || !prefs.serversLine) this
     else {
         val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
         this.drawWithContent {
@@ -277,4 +280,72 @@ internal fun Modifier.groupGlowLine(
             else drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
         }
     }
+}
+
+/**
+ * Shared L-line for grouped menu / settings cards (Settings home, settings sub-pages, shop / tools cards). Same style /
+ * speed / colour settings as the server list, but always calm: no running glint, only a very slow gentle breath when the
+ * style is animated and motion is allowed (battery / visual noise). «Классическая рамка» and the «L-линия в меню» toggle
+ * switch it off (the card keeps its usual border).
+ */
+@Composable
+internal fun Modifier.menuGlowLine(
+    corner: Dp = 18.dp,
+    prefs: SelectionGlowStyle = LocalSelectionGlow.current,
+): Modifier = composed {
+    if (!prefs.menusLine || SelectionGlowLogic.isClassic(prefs)) this
+    else {
+        val phase = rememberGlowPhase(SelectionGlowLogic.isAnimatedStyle(prefs), pulse = true, speed = prefs.speed, factor = 2)
+        val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
+        this.drawWithContent {
+            drawContent()
+            drawSelectionL(color, corner.toPx(), 1f, SelectionGlowStyle.STYLE_PULSE, phase, calm = true)
+        }
+    }
+}
+
+/** Bottom-left corner radius of a card drawn with [ssShape] (cyber cuts only top-start / bottom-end → bottom-left is square). */
+internal fun ssBottomStartRadius(style: ServerStyle, r: Dp): Dp = when (style) {
+    ServerStyle.CYBER -> 0.dp
+    ServerStyle.MATERIAL -> r + 4.dp
+    else -> r
+}
+
+/**
+ * Inside a unified Home server-list canvas (subscription group: header + its server rows as one continuous list).
+ * Rows there drop their own rounded outline / vertical gaps and are separated by the settings-style [RowDivider].
+ */
+internal val LocalServerCanvas = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * Unified Home server-list canvas: the subscription / «Без подписки» header and its server rows form one continuous
+ * container with shared rounded outer corners (no gaps, settings-style dividers between rows). The L-line is drawn around
+ * the outer edge of this container — outside the clip, so its glow is not cut — and follows the container while the body
+ * expands / collapses ([GroupReveal]). Without the L (toggle off / «Классическая рамка») the canvas gets the usual faint
+ * full outline.
+ */
+@Composable
+internal fun ServerListCanvas(
+    corner: Dp = 14.dp,
+    prefs: SelectionGlowStyle = LocalSelectionGlow.current,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(corner)
+    val lOn = prefs.serversLine && !SelectionGlowLogic.isClassic(prefs)
+    androidx.compose.runtime.CompositionLocalProvider(LocalServerCanvas provides true) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth()
+                .groupGlowLine(corner, prefs)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .then(if (lOn) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)),
+            content = content,
+        )
+    }
+}
+
+/** Divider between rows of the server-list canvas — exactly the settings grouped-list divider (colour, 1 dp, 60/14 dp inset). */
+@Composable
+internal fun ServerCanvasDivider() {
+    androidx.compose.runtime.CompositionLocalProvider(LocalInCard provides true) { RowDivider() }
 }

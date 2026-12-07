@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.antibs.client.data.SelectionGlowStyle
 
-/** «Выделение сервера» — style (Бегущий блик / Пульсация / Без анимации / Классическая рамка), speed, colour. */
+/** «Выделение списков» — L-line of the Home server-list canvas and of menu cards: style, speed, colour, on/off toggles. */
 @Composable
 internal fun SelectionGlowPage(vm: AppViewModel, onBack: () -> Unit) {
     val st by vm.state.collectAsState()
@@ -29,9 +29,13 @@ internal fun SelectionGlowPage(vm: AppViewModel, onBack: () -> Unit) {
         vm.setAdv { it.copy(selectionGlow = f(it.selectionGlow)) }
     }
     val accent = Accent.current
-    SettingsScaffold("Выделение сервера", onBack) {
+    SettingsScaffold("Выделение списков", onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            HintText("Светящаяся линия в цвет акцента вдоль левого и нижнего края выбранного сервера. Такая же линия, только спокойнее, — на карточке подписки. «Классическая рамка» возвращает прежнюю рамку вокруг всей строки.")
+            HintText("Светящаяся линия в цвет акцента вдоль левого и нижнего края списка серверов (карточка подписки в свёрнутом виде, вся раскрытая группа — в раскрытом) и карточек меню. Выбранный сервер отмечается только лёгкой подсветкой фона. «Классическая рамка» возвращает прежний вид.")
+            SettingsCard("Где показывать") {
+                SwitchRow("L-линия у списка серверов", p.serversLine, subtitle = "Вокруг группы подписки на главном экране") { v -> set { it.copy(serversLine = v) } }
+                SwitchRow("L-линия в меню", p.menusLine, subtitle = "Карточки настроек, магазина и инструментов — спокойная линия без бегущего блика") { v -> set { it.copy(menusLine = v) } }
+            }
             SettingsCard("Просмотр") {
                 SelectionGlowPreview(p)
             }
@@ -76,14 +80,32 @@ internal fun SelectionGlowPage(vm: AppViewModel, onBack: () -> Unit) {
     }
 }
 
-/** Preview: two server rows (second selected) — used by the settings page and screenshot tests. */
+private val previewSub = net.antibs.client.data.Subscription(
+    id = "preview", url = "https://example.com/sub", title = "🇪🇺 Основная подписка",
+    upload = 3L shl 30, download = 9L shl 30, total = 150L shl 30, expireEpoch = 1_798_000_000,
+)
+
+/** Preview: the server-list canvas (expanded subscription group, second server selected) + a menu card. */
 @Composable
 internal fun SelectionGlowPreview(p: SelectionGlowStyle) {
     val ok = Color(0xFF22C55E)
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         androidx.compose.runtime.CompositionLocalProvider(LocalSelectionGlow provides p) {
-            ServerRow(flag = "🇩🇪", title = "Франкфурт", subtitle = "", badge = "VLESS Reality", ping = "41 мс", pingColor = ok, selected = false, compact = false, onClick = {})
-            ServerRow(flag = "🇫🇮", title = "Финляндия", subtitle = "", badge = "VLESS Reality", ping = "92 мс", pingColor = ok, selected = true, compact = false, onClick = {})
+            Text("Список серверов", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            ServerListCanvas {
+                SubCard(previewSub, realServers = 3, refreshing = false, pinging = false, nowSec = 1_762_732_800, expanded = true,
+                    onToggle = {}, onRefresh = {}, onPing = {}, onDelete = {}, onCopy = {})
+                ServerCanvasDivider()
+                ServerRow(flag = "🇩🇪", title = "Франкфурт", subtitle = "", badge = "VLESS Reality", ping = "41 мс", pingColor = ok, selected = false, compact = false, onClick = {})
+                ServerCanvasDivider()
+                ServerRow(flag = "🇫🇮", title = "Финляндия", subtitle = "", badge = "VLESS Reality", ping = "92 мс", pingColor = ok, selected = true, compact = false, onClick = {})
+            }
+            Text("Меню", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            SettingsCard {
+                NavRow("Тема оформления", "Тёмная", dropdown = true) {}
+                RowDivider()
+                NavRow("Стиль оформления", "Классический", dropdown = true) {}
+            }
         }
     }
 }

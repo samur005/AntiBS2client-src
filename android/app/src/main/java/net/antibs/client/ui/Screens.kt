@@ -624,10 +624,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                             return@forEach
                         }
                         item(key = if (sub != null) "sub-${sub.id}" else "sub-orphans") {
-                        Column(
-                            Modifier.fillMaxWidth().groupGlowLine(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
+                        ServerListCanvas {
                         if (sub != null) {
                             run {
                                 // 1.0.55: long-press + drag to reorder subscriptions
@@ -684,23 +681,29 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         // the legacy persisted «host_grid» flag is still read/written but ignored).
                         val gid = sub?.id ?: UiLogic.ORPHAN_GROUP
                         val sg = st.adv.serverGrouping
+                        val hasHeader = sub != null || g.total > 0 || !groupExpanded
                         GroupReveal(groupExpanded) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        // One continuous list: no gaps between rows, settings-style dividers between them (none after the last).
+                        Column(Modifier.fillMaxWidth()) {
+                        if (hasHeader && g.servers.isNotEmpty()) ServerCanvasDivider()
                         // 2.0.6 (ABS): «Группировать по странам» — per subscription, with its own override
                         if (sg.isOn(gid) && g.servers.size > 1) {
                             val gs = sg.forSub(gid)
-                            net.antibs.client.data.ServerGrouping.group(g.servers, { it.name }, gs.sort, { pings[it.id] }).forEach { (code, list) ->
+                            net.antibs.client.data.ServerGrouping.group(g.servers, { it.name }, gs.sort, { pings[it.id] }).forEachIndexed { ci, (code, list) ->
+                                if (ci > 0) ServerCanvasDivider()
                                 val open = sg.isOpen(gid, code)
                                 CountryHeader(code, list.size, open, net.antibs.client.data.ServerGrouping.bestPing(list.map { pings[it.id] }), gs.showPing) {
                                     vm.setAdv { it.copy(serverGrouping = it.serverGrouping.toggle(gid, code)) }
                                 }
                                 if (open) list.forEach { s ->
+                                    ServerCanvasDivider()
                                     if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                                     else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                                 }
                             }
                         } else
-                        g.servers.forEach { s ->
+                        g.servers.forEachIndexed { i, s ->
+                            if (i > 0) ServerCanvasDivider()
                             if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                             else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
                         }
@@ -1605,14 +1608,16 @@ internal fun SubCard(
     var menu by remember { mutableStateOf(ShotHooks.subMenuOpen) }
     val traffic = UiLogic.traffic(sub)
     val uri = LocalUriHandler.current
-    val shape = RoundedCornerShape(14.dp)
+    // Inside the unified server-list canvas the header is a square piece of the container (outer corners clipped by it).
+    val canvas = LocalServerCanvas.current
+    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (canvas) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        // L-glow styles draw their own left+bottom line; the full faint outline stays for «Классическая рамка».
+        // The L-line lives on the group canvas; a standalone card keeps the faint outline only for «Классическая рамка».
         modifier = Modifier.fillMaxWidth()
-            .then(if (SelectionGlowLogic.isClassic(LocalSelectionGlow.current)) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape) else Modifier)
+            .then(if (!canvas && SelectionGlowLogic.isClassic(LocalSelectionGlow.current)) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape) else Modifier)
 
     ) {
         Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1806,17 +1811,27 @@ internal fun ServerRow(
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
     val glowPrefs = LocalSelectionGlow.current
-    // Faint outline: hidden while the (classic) selection border or the L-glow is shown on this row.
-    val outline = if (selected) Modifier
-        else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
+    // Inside the unified server-list canvas rows are square pieces of one container (the canvas clips the outer corners).
+    val canvas = LocalServerCanvas.current
+    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
+    // No L-line on the selected server row any more: it keeps only a subtle background tint
+    // (+ the old full border when «Классическая рамка» is chosen). The L lives on the list canvas (group) only.
+    val classicSel = selected && SelectionGlowLogic.isClassic(glowPrefs)
+    val outline = when {
+        classicSel -> Modifier.border(2.dp, AntiBSColors.Blue, shape)
+        selected || canvas -> Modifier
+        else -> Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
+    }
     Surface(
         shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+        color = when {
+            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            canvas -> Color.Transparent
+            else -> MaterialTheme.colorScheme.surface
+        },
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.fillMaxWidth().then(outline)
-            .selectionHighlight(selected, 14.dp, glowPrefs)
             .clickable(onClick = onClick),
     ) {
         // 1.0.32: denser host rows (still ≥ 44dp touch via SwipeToDismiss / clickable).
@@ -2272,10 +2287,13 @@ internal fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 2.dp))
 }
 
-/** 2.0.8: main «Настройки» page → cards start collapsed (except the first); sub-pages start expanded. */
+/**
+ * 2.0.8: main «Настройки» page → cards start collapsed; sub-pages start expanded.
+ * (Fresh app start: every main-page section, «Настройки интерфейса» included, is collapsed. A manual expand / collapse is
+ * kept in [SettingsOpen] for the session; a settings-search hit expands its card via [expandSettingsCard].)
+ */
 internal val LocalCollapseByDefault = androidx.compose.runtime.compositionLocalOf { false }
 private val SettingsOpen = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
-private const val FIRST_OPEN = "Настройки интерфейса"
 
 /** Expand a collapsible settings card so a search hit (or deep link) is visible. */
 internal fun expandSettingsCard(title: String?, mainHub: Boolean) {
@@ -2292,11 +2310,12 @@ internal fun SettingsCard(title: String? = null, content: @Composable () -> Unit
     val shape = ssShape(style, 18.dp)
     val collapse = LocalCollapseByDefault.current
     val key = (if (collapse) "main:" else "sub:") + (title ?: "")
-    val open = title == null || (SettingsOpen[key] ?: (!collapse || title == FIRST_OPEN))
+    val open = title == null || (SettingsOpen[key] ?: !collapse)
     val view = androidx.compose.ui.platform.LocalView.current
     Surface(
         shape = shape, color = c.card,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (title != null) 6.dp else 4.dp)
+            .menuGlowLine(ssBottomStartRadius(style, 18.dp))
             .border(1.dp, c.cardBorder, shape),
     ) {
         Column {

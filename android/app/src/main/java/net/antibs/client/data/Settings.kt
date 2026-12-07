@@ -123,7 +123,7 @@ data class TrafficBarStyle(
     }
 }
 
-/** Selection highlight of the chosen server row on Home (L-shaped glowing line along the left + bottom edges). */
+/** L-shaped glowing line along the left + bottom edges of the Home server-list canvas and of grouped menu cards. */
 @Serializable
 data class SelectionGlowStyle(
     /** glint = running highlight along the L; pulse = gentle breathing glow; static = L without animation; classic = old full border. */
@@ -132,6 +132,10 @@ data class SelectionGlowStyle(
     val speed: String = SPEED_NORMAL,
     /** auto = app accent; else an [Accent] preset key. */
     val color: String = COLOR_AUTO,
+    /** L-line around the Home server-list (subscription group) canvas. */
+    val serversLine: Boolean = true,
+    /** L-line on grouped menu / settings cards across the app (calm, no running glint). */
+    val menusLine: Boolean = true,
 ) {
     companion object {
         const val STYLE_GLINT = "glint"

@@ -163,7 +163,9 @@
             "selectionGlow": {
                 "style": "glint",
                 "speed": "normal",
-                "color": "auto"
+                "color": "auto",
+                "serversLine": true,
+                "menusLine": true
             }
         },
         "autoDeleteUnreachableByUrl": {}

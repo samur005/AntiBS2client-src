@@ -108,7 +108,8 @@ internal fun HomePingChip(ms: Long?, busy: Boolean, style: PingChipStyle, active
 @Composable
 internal fun CountryHeader(code: String, count: Int, open: Boolean, best: Long?, showPing: Boolean, onToggle: () -> Unit) {
     val rot by animateFloatAsState(if (open) 180f else 0f, label = "cg")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
+    val canvas = LocalServerCanvas.current
+    Row(Modifier.fillMaxWidth().then(if (canvas) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 2.dp)).clip(if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)).clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(if (code == ServerGrouping.OTHER) "🌐" else ServerGrouping.flag(code), fontSize = 17.sp)

@@ -249,18 +249,25 @@ internal fun StyledHostRow(style: ServerStyle, s: ServerEntry, st: AppState, pin
                            vm: AppViewModel, ctx: Context, favorites: Set<String>, onSelected: () -> Unit, onLanSend: (() -> Unit)? = null) {
     val c = ssColors(style)
     val sel = s.id == st.selectedServerId
-    val shape = ssShape(style, 14.dp)
+    val canvas = LocalServerCanvas.current
+    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else ssShape(style, 14.dp)
     val prefs = Styles.get(ctx)
-    // L-glow selection is drawn by the inner row; the outer accent frame stays only for «Классическая рамка».
+    // No L-line on the selected server row; the outer accent frame stays only for «Классическая рамка».
     val outerSelBorder = sel && SelectionGlowLogic.isClassic(LocalSelectionGlow.current)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp)
-            .neonGlow(c.accent, sel && style.glow && c.dark, 14.dp, 10.dp, 0.4f)
-            .clip(shape).background(if (sel) c.selectedFill else c.card)
+        Modifier.fillMaxWidth().then(if (canvas) Modifier else Modifier.padding(vertical = 2.dp))
+            .neonGlow(c.accent, sel && style.glow && c.dark && !canvas, 14.dp, 10.dp, 0.4f)
+            .clip(shape).background(
+                when {
+                    sel -> c.selectedFill
+                    canvas -> Color.Transparent
+                    else -> c.card
+                },
+            )
             .then(
                 when {
                     outerSelBorder -> Modifier.border(1.5.dp, c.accent, shape)
-                    sel -> Modifier // selected with the L-glow: the inner row draws the left+bottom line
+                    sel || canvas -> Modifier
                     else -> Modifier.border(1.dp, c.cardBorder, shape)
                 },
             ),
