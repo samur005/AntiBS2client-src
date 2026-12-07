@@ -46,6 +46,13 @@ class SelectionGlowLogicTest {
         // Backup from an older version without the key → defaults.
         val old = json.decodeFromString(AdvancedSettings.serializer(), "{\"homeUrlTest\":false}")
         assertEquals(SelectionGlowStyle(), old.selectionGlow)
+        assertTrue(old.selectionGlow.serversLine)
+        assertTrue(old.selectionGlow.menusLine)
+        // Toggles survive a backup round trip.
+        val off = AdvancedSettings(selectionGlow = SelectionGlowStyle(serversLine = false, menusLine = false))
+        val back = json.decodeFromString(AdvancedSettings.serializer(), json.encodeToString(AdvancedSettings.serializer(), off))
+        assertFalse(back.selectionGlow.serversLine)
+        assertFalse(back.selectionGlow.menusLine)
     }
 
     @Test fun animationRules() {
