@@ -137,7 +137,7 @@ func deliverCreds(link string, payload turnCredsPayload) {
 
 func setVkAuthMode(mode string) string {
 	mode = strings.ToLower(strings.TrimSpace(mode))
-	if mode != "anonymous" {
+	if mode != "anonymous" && mode != vkAuthModeTeams {
 		mode = "account"
 	}
 	vkAuthModeValue.Store(mode)

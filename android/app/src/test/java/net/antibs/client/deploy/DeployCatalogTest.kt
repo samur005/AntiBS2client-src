@@ -12,8 +12,7 @@ class DeployCatalogTest {
     @Test fun officialPinsArePresent() {
         assertTrue(DeployCatalog.qwdttApk.url.contains("qwdtt-1.4.5-universal.apk"))
         assertEquals(64, DeployCatalog.qwdttApk.sha256.length)
-        assertTrue(DeployCatalog.csqttApk.licenseNote.contains("PolyForm"))
-        assertEquals("v4.2.1", DeployCatalog.FREETURN_VERSION)
+        assertEquals(listOf(DeployKind.WdttPanel, DeployKind.Qwdtt, DeployKind.WdttPlus), DeployKind.entries.toList())
         assertTrue(DeployCatalog.panelInstaller.unpinnedFollowUp.isNotBlank())
         assertEquals(DeployCatalog.qwdttApk, DeployCatalog.artifact(DeployKind.Qwdtt))
         assertTrue("WDTT_DEPLOY_OK" in DeployCatalog.successMarkers(DeployKind.Qwdtt))
@@ -34,9 +33,10 @@ class DeployCatalogTest {
 
     @Test fun qwdttCommandUsesAccountAuthAndCapsWorkers() {
         val hs = listOf("abcdefghijklmnop")
-        val anon = QwdttEngine.commandArgs("bin", "peer:56000", hs, 9, 9000, "dev", "pw", "yandex", "audio", false, account = false)
-        assertEquals("anonymous", anon[anon.indexOf("-vk-auth") + 1])
-        val acc = QwdttEngine.commandArgs("bin", "peer:56000", hs, 4, 9000, "dev", "pw", "yandex", "audio", true, account = true)
+        val anon = QwdttEngine.commandArgs("bin", "peer:56000", hs, 9, 9000, "dev", "pw", "yandex", "audio", false, auth = "anonymous", teamsCache = "")
+        // anonymous VK-calls path is no longer selectable: anything but "account" is VK Teams
+        assertEquals("teams", anon[anon.indexOf("-vk-auth") + 1])
+        val acc = QwdttEngine.commandArgs("bin", "peer:56000", hs, 4, 9000, "dev", "pw", "yandex", "audio", true, auth = "account", teamsCache = "")
         assertEquals("account", acc[acc.indexOf("-vk-auth") + 1])
         assertTrue("-turn-tcp" in acc)
         assertEquals(4, QwdttEngine.workersFor(16, 2, account = true))

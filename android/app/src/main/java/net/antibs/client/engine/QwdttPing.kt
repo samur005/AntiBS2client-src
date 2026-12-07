@@ -23,19 +23,23 @@ object QwdttPing {
     fun hashes(profile: QwdttProfile, globalHashes: String, accountHashes: String = ""): List<String> =
         profile.hashes.ifBlank { globalHashes }.ifBlank { accountHashes }.split(Regex("[,\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.take(12)
 
-    fun args(bin: String, profile: QwdttProfile, hashes: List<String>, deviceId: String, dns: String, obfs: String, turnTcp: Boolean, vkAuth: String = "anonymous"): List<String> {
+    fun args(bin: String, profile: QwdttProfile, hashes: List<String>, deviceId: String, dns: String, obfs: String, turnTcp: Boolean, vkAuth: String = QwdttOptions.AUTH_TEAMS, teamsCache: String = ""): List<String> {
+        val auth = QwdttOptions.normalizeAuth(vkAuth)
         val cmd = mutableListOf(
             bin, "-ping-only",
             "-peer", profile.peer,
-            "-vk", hashes.joinToString(","),
+            "-vk", hashes.joinToString(",").ifBlank { QwdttOptions.TEAMS_PLACEHOLDER },
             "-password", profile.password,
             "-device-id", deviceId,
             "-captcha-mode", "auto",
-            "-vk-auth", if (vkAuth == "account") "account" else "anonymous",
+            "-vk-auth", auth,
             "-vk-anon-path", "vkcalls",
             "-go-dns", dns,
-            "-obfs", obfs,
+            "-obfs", QwdttOptions.normalizeCall(obfs),
         )
+        if (auth == QwdttOptions.AUTH_TEAMS && teamsCache.isNotBlank()) {
+            cmd.add("-teams-cache"); cmd.add(teamsCache)
+        }
         if (turnTcp) cmd.add("-turn-tcp")
         return cmd
     }
@@ -62,13 +66,15 @@ object QwdttPing {
 
     /** -1 = failed / timed out, -2 = not applicable (no hashes / password), otherwise ms. Blocking. */
     @SuppressLint("HardwareIds")
-    fun run(ctx: Context, profile: QwdttProfile, globalHashes: String, dns: String, obfs: String, turnTcp: Boolean, timeoutMs: Int): Long {
-        val hs = hashes(profile, globalHashes, try { net.antibs.client.vk.VkAccountStore.get(ctx).hashListRaw() } catch (_: Exception) { "" })
+    fun run(ctx: Context, profile: QwdttProfile, globalHashes: String, dns: String, obfs: String, turnTcp: Boolean, timeoutMs: Int, auth: String = QwdttOptions.AUTH_TEAMS): Long {
+        val mode = QwdttOptions.normalizeAuth(auth)
+        val hs = if (mode == QwdttOptions.AUTH_TEAMS) listOf(QwdttOptions.TEAMS_PLACEHOLDER)
+            else hashes(profile, globalHashes, try { net.antibs.client.vk.VkAccountStore.get(ctx).hashListRaw() } catch (_: Exception) { "" })
         if (hs.isEmpty() || profile.password.isBlank() || profile.peer.isBlank()) return -2L
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libqwdtt.so")
         if (!bin.exists()) return -2L
         val deviceId = android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
-        val pb = ProcessBuilder(args(bin.absolutePath, profile, hs, deviceId, dns, obfs, turnTcp)).directory(ctx.filesDir).redirectErrorStream(true)
+        val pb = ProcessBuilder(args(bin.absolutePath, profile, hs, deviceId, dns, obfs, turnTcp, mode, File(ctx.filesDir, "teams_creds.json").absolutePath)).directory(ctx.filesDir).redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = ctx.applicationInfo.nativeLibraryDir
         val p = try { pb.start() } catch (e: Exception) { VpnState.log("[qWDTT] пинг: ${e.message}"); return -1L }
         val result = java.util.concurrent.atomic.AtomicLong(-1L)
