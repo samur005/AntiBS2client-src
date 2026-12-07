@@ -137,11 +137,24 @@ func deliverCreds(link string, payload turnCredsPayload) {
 
 func setVkAuthMode(mode string) string {
 	mode = strings.ToLower(strings.TrimSpace(mode))
-	if mode != "anonymous" && mode != vkAuthModeTeams {
+	if mode != "anonymous" && mode != vkAuthModeTeams && mode != vkAuthModeMax {
 		mode = "account"
 	}
 	vkAuthModeValue.Store(mode)
 	return mode
+}
+
+// vkAuthModeMax: TURN credentials come from the app (MAX web session -> OK Calls), delivered over stdin
+// exactly like account mode, but without the 4-relay VK account quota.
+const (
+	vkAuthModeMax      = "max"
+	maxLinkPlaceholder = "maxcall"
+)
+
+// usesInjectedCreds reports whether TURN credentials are supplied by the app (VK account or MAX).
+func usesInjectedCreds() bool {
+	m := getVkAuthMode()
+	return m == "account" || m == vkAuthModeMax
 }
 
 func getVkAuthMode() string {

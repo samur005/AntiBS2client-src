@@ -8,11 +8,15 @@ package net.antibs.client.engine
 object QwdttOptions {
     const val AUTH_TEAMS = "teams"
     const val AUTH_ACCOUNT = "account"
+    const val AUTH_MAX = "max"
     const val TEAMS_PLACEHOLDER = "vkteams"
+    /** Go client placeholder link for MAX mode (native/qwdtt-client: maxLinkPlaceholder). */
+    const val MAX_PLACEHOLDER = "maxcall"
 
     val authChoices = listOf(
         AUTH_TEAMS to "VK Teams",
         AUTH_ACCOUNT to "VK аккаунт",
+        AUTH_MAX to "MAX",
     )
 
     val callChoices = listOf(
@@ -40,10 +44,27 @@ object QwdttOptions {
 
     fun normalizeAuth(raw: String?): String = when (raw?.trim()?.lowercase()) {
         AUTH_ACCOUNT -> AUTH_ACCOUNT
+        AUTH_MAX -> AUTH_MAX
         else -> AUTH_TEAMS
     }
 
     fun authLabel(raw: String?): String = authChoices.firstOrNull { it.first == normalizeAuth(raw) }?.second ?: "VK Teams"
+
+    fun authHint(raw: String?): String = when (normalizeAuth(raw)) {
+        AUTH_ACCOUNT -> "Вход через привязанный аккаунт VK"
+        AUTH_MAX -> "TURN через свой аккаунт MAX: вход в приложении, хеши звонков не нужны"
+        else -> "Анонимный гость VK Teams: ссылка на звонок и вход в VK не нужны"
+    }
+
+    /** Modes where the app creates the call itself (no VK call hashes needed). */
+    fun selfCall(raw: String?): Boolean = normalizeAuth(raw).let { it == AUTH_TEAMS || it == AUTH_MAX }
+
+    /** Placeholder link passed as `-vk` for self-call modes, or null when real hashes are used. */
+    fun placeholder(raw: String?): String? = when (normalizeAuth(raw)) {
+        AUTH_TEAMS -> TEAMS_PLACEHOLDER
+        AUTH_MAX -> MAX_PLACEHOLDER
+        else -> null
+    }
 
     fun normalizeCall(raw: String?): String = if (raw?.trim()?.equals("audio", true) == true) "audio" else "video"
 
@@ -84,7 +105,7 @@ object QwdttOptions {
      */
     fun effectiveWorkers(profileWorkers: Int, globalWorkers: Int, auth: String): Int {
         val chosen = if (profileWorkers > 0 && profileWorkers != 9) profileWorkers else globalWorkers.coerceAtLeast(1)
-        return if (normalizeAuth(auth) == AUTH_TEAMS) {
+        return if (selfCall(auth)) {
             val rounded = (chosen.coerceIn(9, 54) / 9) * 9
             if (rounded < 9) 9 else rounded
         } else chosen.coerceIn(1, 162)

@@ -28,7 +28,7 @@ object QwdttPing {
         val cmd = mutableListOf(
             bin, "-ping-only",
             "-peer", profile.peer,
-            "-vk", hashes.joinToString(",").ifBlank { QwdttOptions.TEAMS_PLACEHOLDER },
+            "-vk", hashes.joinToString(",").ifBlank { QwdttOptions.placeholder(auth) ?: QwdttOptions.TEAMS_PLACEHOLDER },
             "-password", profile.password,
             "-device-id", deviceId,
             "-captcha-mode", "auto",
@@ -64,12 +64,24 @@ object QwdttPing {
         }
     }
 
+    /** Answer VK_AUTH_REQUIRED during a ping (VK account or MAX); never logs the credentials. */
+    internal fun supplyCreds(ctx: Context, mode: String, hash: String, p: Process) {
+        val line = try {
+            val creds = if (mode == QwdttOptions.AUTH_MAX) net.antibs.client.vk.MaxTurn.credentials(ctx)
+                else net.antibs.client.vk.VkAccountTurn.join(ctx, hash)
+            net.antibs.client.vk.VkAccountTurn.encodeStdin(hash, creds)
+        } catch (_: Exception) {
+            net.antibs.client.vk.VkAccountTurn.encodeStdinError(hash, "ping")
+        }
+        try { p.outputStream.apply { write((line + "\n").toByteArray()); flush() } } catch (_: Exception) {}
+    }
+
     /** -1 = failed / timed out, -2 = not applicable (no hashes / password), otherwise ms. Blocking. */
     @SuppressLint("HardwareIds")
     fun run(ctx: Context, profile: QwdttProfile, globalHashes: String, dns: String, obfs: String, turnTcp: Boolean, timeoutMs: Int, auth: String = QwdttOptions.AUTH_TEAMS): Long {
         val mode = QwdttOptions.normalizeAuth(auth)
-        val hs = if (mode == QwdttOptions.AUTH_TEAMS) listOf(QwdttOptions.TEAMS_PLACEHOLDER)
-            else hashes(profile, globalHashes, try { net.antibs.client.vk.VkAccountStore.get(ctx).hashListRaw() } catch (_: Exception) { "" })
+        val hs = QwdttOptions.placeholder(mode)?.let { listOf(it) }
+            ?: hashes(profile, globalHashes, try { net.antibs.client.vk.VkAccountStore.get(ctx).hashListRaw() } catch (_: Exception) { "" })
         if (hs.isEmpty() || profile.password.isBlank() || profile.peer.isBlank()) return -2L
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libqwdtt.so")
         if (!bin.exists()) return -2L
@@ -85,6 +97,7 @@ object QwdttPing {
                         is Line.Ok -> result.set(r.ms)
                         is Line.Error -> VpnState.log("[qWDTT] пинг «${profile.name}»: ${r.message}")
                         // never pop a captcha for a background ping: decline, the host is reported as failed
+                        is Line.AuthRequired -> thread(name = "qwdtt-ping-creds", isDaemon = true) { supplyCreds(ctx, mode, r.hash, p) }
                         is Line.Captcha -> try { p.outputStream.apply { write("CAPTCHA_RESULT|error:ping\n".toByteArray()); flush() } } catch (_: Exception) {}
                         else -> Unit
                     }

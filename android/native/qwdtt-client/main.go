@@ -171,7 +171,7 @@ func main() {
 	deviceID := flag.String("device-id", "unknown", "уникальный ID устройства")
 	connPassword := flag.String("password", "", "пароль подключения")
 	captchaMode := flag.String("captcha-mode", "auto", "режим обхода капчи (auto/wv/rjs)")
-	vkAuthMode := flag.String("vk-auth", "anonymous", "режим VK авторизации (account/anonymous/teams — VK Teams без ссылки на звонок)")
+	vkAuthMode := flag.String("vk-auth", "anonymous", "режим VK авторизации (account/anonymous/teams — VK Teams без ссылки на звонок/max — креды TURN из сессии MAX от приложения)")
 	teamsCache := flag.String("teams-cache", "", "файл кэша кредов VK Teams (только -vk-auth teams)")
 	vkAnonPath := flag.String("vk-anon-path", "vkcalls", "анонимный путь VK TURN (vkcalls/legacy)")
 	vkCredsFile := flag.String("vk-creds-file", "", "файл с TURN кредами от аккаунта VK")
@@ -215,6 +215,11 @@ func main() {
 		// The client creates the call itself; supplied call links are not used.
 		*vkHash = teamsLinkPlaceholder
 		hashes = []string{teamsLinkPlaceholder}
+	}
+	if activeVkAuthMode == vkAuthModeMax {
+		// MAX: the app creates/joins its own MAX call; call hashes are not used.
+		*vkHash = maxLinkPlaceholder
+		hashes = []string{maxLinkPlaceholder}
 	}
 	if *checkHashes {
 		if len(hashes) == 0 {

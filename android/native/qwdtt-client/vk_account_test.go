@@ -92,3 +92,14 @@ func TestRedactStdinLine(t *testing.T) {
 		t.Fatal("non-creds line changed")
 	}
 }
+
+func TestMaxModeUsesInjectedCreds(t *testing.T) {
+	previous := getVkAuthMode()
+	defer setVkAuthMode(previous)
+	for mode, want := range map[string]bool{"max": true, "account": true, "teams": false, "anonymous": false} {
+		setVkAuthMode(mode)
+		if got := usesInjectedCreds(); got != want {
+			t.Errorf("usesInjectedCreds(%s) = %v, want %v", mode, got, want)
+		}
+	}
+}

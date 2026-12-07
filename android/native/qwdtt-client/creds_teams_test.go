@@ -87,7 +87,7 @@ func TestMintTeamsErrorHidesTokens(t *testing.T) {
 func TestTeamsAuthModeSurvivesNormalization(t *testing.T) {
 	previous := getVkAuthMode()
 	defer setVkAuthMode(previous)
-	for in, want := range map[string]string{"Teams": "teams", "anonymous": "anonymous", "account": "account", "": "account"} {
+	for in, want := range map[string]string{"Teams": "teams", "anonymous": "anonymous", "account": "account", "": "account", "MAX": "max"} {
 		if got := setVkAuthMode(in); got != want {
 			t.Errorf("setVkAuthMode(%q) = %q, want %q", in, got, want)
 		}

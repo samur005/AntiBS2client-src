@@ -57,6 +57,26 @@ object VkHash {
         return "VK API $code: $msg"
     }
 
+    /** Russian message for a calls.start failure; never contains the token. */
+    fun friendlyStartError(raw: String?): String {
+        val m = raw.orEmpty()
+        val code = Regex("VK API (\\d+)").find(m)?.groupValues?.get(1)?.toIntOrNull()
+        return when (code) {
+            5 -> "Токен VK недействителен или истёк — войдите в аккаунт VK заново"
+            7, 15, 27, 28 -> "У токена VK нет прав на создание звонка (calls.start) — войдите заново и разрешите доступ"
+            6, 9, 29 -> "VK временно ограничил запросы — попробуйте позже"
+            14 -> "VK требует капчу — попробуйте позже"
+            17 -> "VK требует подтвердить вход — откройте vk.com и войдите заново"
+            else -> if (m.contains("join", true)) "VK не вернул ссылку на звонок" else "Не удалось создать звонок VK"
+        }
+    }
+
+    /** Append [hash] to a comma-separated field without duplicates. */
+    fun appendToField(field: String, hash: String): String {
+        val cur = field.split(Regex("[,;\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }
+        return (if (hash in cur) cur else cur + hash).joinToString(",")
+    }
+
     fun startUrl(accessToken: String, apiVersion: String = VkOAuth.API_VERSION): String =
         "https://api.vk.ru/method/$START_METHOD?v=$apiVersion&access_token=${android.net.Uri.encode(accessToken)}"
 

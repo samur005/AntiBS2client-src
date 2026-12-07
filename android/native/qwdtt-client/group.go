@@ -94,7 +94,7 @@ func WorkerGroup(
 		}
 
 		getStreamCache(credStreamID).invalidate(credStreamID)
-		if getVkAuthMode() == "account" {
+		if usesInjectedCreds() {
 			invalidateInjectedTurnCreds(hash)
 		}
 		u, p, urls, refreshErr := GetCreds(ctx, hash, credStreamID)
