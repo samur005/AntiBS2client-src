@@ -77,10 +77,10 @@ class QwdttMaxShotsTest {
         rule.waitForIdle(); save(name)
     }
 
-    @Test fun after_tunnelCard() { settings("Settings"); click("Настройки туннеля"); scrollTo("Ядра и протоколы"); save("after_settings_tunnel_no_deploy") }
-    @Test fun after_qwdttTeams() { settings("SetCores"); scrollTo("Режим авторизации"); save("after_qwdtt_teams") }
+    @Test fun after_tunnelCard() { settings("Settings"); expandSettingsCard("Настройки туннеля", mainHub = true); scrollTo("Ядра и протоколы"); save("after_settings_tunnel_no_deploy") }
+    @Test fun after_qwdttTeams() { settings("SetCores", auth = "teams"); scrollTo("Режим авторизации"); save("after_qwdtt_teams") }
     @Test fun after_qwdttMax() { settings("SetCores", auth = "max"); scrollTo("Аккаунт MAX"); save("after_qwdtt_max_mode") }
-    @Test fun after_authDialogMax() { settings("SetCores", auth = "max"); click("Режим авторизации"); save("after_qwdtt_auth_dialog_max") }
+    @Test fun after_authDialogMax() { settings("SetCores", auth = "max"); click("Сервис для подключения"); save("after_qwdtt_auth_dialog_max") }
     @Test fun after_hashesTeams() { settings("SetCores"); scrollTo("Проверить хеши"); save("after_hashes_teams") }
     @Test fun after_hashesAccount() { settings("SetCores", auth = "account"); scrollTo("Сгенерировать хеш"); save("after_hashes_account_generate") }
     @Test fun after_hashesAccountNoVk() { settings("SetCores", auth = "account"); click("Сгенерировать хеш"); save("after_hashes_account_generate_not_bound") }

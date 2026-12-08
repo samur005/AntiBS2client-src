@@ -31,6 +31,7 @@ class QwdttTurn2212ShotsTest {
 
     private fun show(vm: AppViewModel, theme: ThemeMode) {
         Assume.assumeTrue(System.getenv("ABS_SHOTS") == "1")
+        vm.setQwdtt(auth = "teams") // 2.3.11: «Режим авторизации» is shown only for service VK
         rule.setContent { AntiBSTheme(theme) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SettingsHome(vm, vm.ui.value, {}, {}, "SetCores") } } }
         rule.waitForIdle()
         rule.onAllNodesWithText("Режим авторизации").onFirst().performScrollTo()
