@@ -142,6 +142,10 @@ object LinkParser {
                     val q = parseQwdttUri(link) ?: return null
                     ServerEntry(stableId("q", (subscriptionId ?: "") + link), EngineKind.QWDTT, q.name, subscriptionId, qwdtt = q)
                 }
+                lower.startsWith("wdtt://") || lower.startsWith("qwdtt://") -> {
+                    val q = parseWdttSimple(link) ?: return null
+                    ServerEntry(stableId("q", (subscriptionId ?: "") + link), EngineKind.QWDTT, q.name, subscriptionId, qwdtt = q)
+                }
                 link.startsWith("{") -> {
                     val p = parseCustomJson(link) ?: return null
                     ServerEntry(stableId("j", (subscriptionId ?: "") + link), EngineKind.XRAY, p.remarks, subscriptionId, xray = p)
@@ -953,6 +957,33 @@ object LinkParser {
             workers = q["workers"]?.toIntOrNull()?.takeIf { it > 0 } ?: 9,
             port = q["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 9000,
             password = q["pass"] ?: q["password"] ?: "",
+        )
+    }
+
+    /**
+     * Simple colon format: wdtt://host:port[:port2[:port3[:password[:hashes]]]]
+     * Example: wdtt://201.58.187.11:56000:56001:9000:password:hash1,hash2
+     * peer = host:port, port = port3 (local, default 9000), password and hashes optional.
+     */
+    fun parseWdttSimple(link: String): QwdttProfile? {
+        val raw = link.trim()
+        val body = raw.substringAfter("://").substringBefore("#")
+        if (body.isBlank()) return null
+        val parts = body.split(":")
+        if (parts.size < 2) return null
+        val host = parts[0].trim(); if (host.isEmpty()) return null
+        val peerPort = parts[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        val peer = "$host:$peerPort"
+        val localPort = parts.getOrNull(3)?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 9000
+        val password = parts.getOrNull(4)?.trim().orEmpty()
+        val hashes = parts.drop(5).joinToString(":").trim()
+        return QwdttProfile(
+            name = "qWDTT $host",
+            peer = peer,
+            hashes = hashes,
+            workers = 9,
+            port = localPort,
+            password = password,
         )
     }
 
