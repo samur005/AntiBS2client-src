@@ -1814,18 +1814,18 @@ internal fun ServerRow(
     val glowPrefs = LocalSelectionGlow.current
     // Inside the unified server-list canvas rows are square pieces of one container (the canvas clips the outer corners).
     val canvas = LocalServerCanvas.current
-    val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
-    // No L-line on the selected server row any more: it keeps only a subtle background tint
-    // (+ the old full border when «Классическая рамка» is chosen). The L lives on the list canvas (group) only.
+    // Selected server always gets a rounded outline, inset from the L-glow so it doesn't touch it.
+    val selShape = RoundedCornerShape(10.dp)
+    val shape = if (canvas && !selected) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
     val classicSel = selected && SelectionGlowLogic.isClassic(glowPrefs)
     val accent = MaterialTheme.colorScheme.primary
     val outline = when {
-        selected -> Modifier.border(2.dp, accent, shape)
+        selected -> Modifier.padding(horizontal = 6.dp, vertical = 2.dp).border(1.dp, accent, selShape)
         canvas -> Modifier
         else -> Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
     }
     Surface(
-        shape = shape,
+        shape = if (selected) selShape else shape,
         color = when {
             selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
             canvas -> Color.Transparent
