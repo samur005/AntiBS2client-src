@@ -763,7 +763,7 @@ object XrayConfigBuilder {
                 // 2.0.43: «.RU без VPN» via a chosen server → its outbound [RU_VIA_TAG] instead of freedom
                 val ruVia = if (opt.ruViaOutbound != null) "outboundTag" to RU_VIA_TAG else null
                 TrafficPresets.ruDnsRule(opt.adv, if (ruVia != null) RU_VIA_TAG else "direct")?.let { add(it) }
-                TrafficPresets.rules(opt.adv, userInb, mainTarget, "direct", opt.geoExtra, opt.geoBundled, ruVia).forEach { add(it) }
+                // TrafficPresets.rules added by AdBlock.patch to avoid duplicate ruleTags
                 opt.routing?.let { r ->
                     val target = when {
                         opt.routingProxyOutbound != null -> "outboundTag" to ROUTING_PROXY_TAG
