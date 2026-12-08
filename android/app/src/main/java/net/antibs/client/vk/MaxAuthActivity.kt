@@ -70,8 +70,10 @@ class MaxAuthActivity : ComponentActivity() {
         val changed = !state.saved || (group.isNotBlank() && group != state.groupId)
         if (changed) {
             MaxAccountStore.get(this).save(s.token, group, device)
-            state = state.copy(signedIn = true, saved = true, groupId = group.ifBlank { state.groupId },
-                status = if (group.isNotBlank()) "Готово: аккаунт и группа $group сохранены" else "Вход выполнен, токен и устройство сохранены. Можно нажать «Готово» или открыть свою группу/чат в MAX.")
+            val msg = if (group.isNotBlank()) "Готово: аккаунт и группа $group сохранены" else "Вход выполнен, токен и устройство сохранены. Можно нажать «Готово» или открыть свою группу/чат в MAX."
+            state = state.copy(signedIn = true, saved = true, groupId = group.ifBlank { state.groupId }, status = msg)
+            statusTvRef?.text = msg
+            doneBtnRef?.isEnabled = true
             if (group.isNotBlank()) done()
         }
     }
@@ -87,48 +89,106 @@ class MaxAuthActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Вход в MAX"
-        setContent {
-            AntiBSTheme(ThemeMode.AUTO) {
-                MaxLoginScreen(state, onDone = { done() }, onCancel = { finished = true; setResult(RESULT_CANCELED); finish() }) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.allowFileAccess = false
-                                settings.allowContentAccess = false
-                                settings.userAgentString = settings.userAgentString.replace("; wv", "")
-                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                CookieManager.getInstance().setAcceptCookie(true)
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                                setBackgroundColor(android.graphics.Color.WHITE)
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
-                                        val u = request.url
-                                        return u.scheme != "https"
-                                    }
-                                    override fun onPageFinished(view: WebView, url: String?) {
-                                        state = state.copy(loading = false, status = "Войдите в свой аккаунт MAX: номер телефона и код из SMS.")
-                                        handler.removeCallbacks(poll)
-                                        handler.postDelayed(poll, 400)
-                                    }
-                                    override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
-                                        if (request.isForMainFrame) {
-                                            state = state.copy(loading = false, status = "Ошибка загрузки: ${error.description}")
-                                        }
-                                    }
-                                }
-                                webChromeClient = android.webkit.WebChromeClient()
-                                loadUrl(MAX_WEB)
-                                web = this
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+
+        // Traditional layout (like VkAuthActivity) — Compose AndroidView was not rendering the WebView.
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(android.graphics.Color.parseColor("#1A1D2E"))
+        }
+        val header = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 48, 48, 24)
+            setBackgroundColor(android.graphics.Color.parseColor("#2A2E42"))
+        }
+        val titleTv = android.widget.TextView(this).apply {
+            text = "Вход в MAX для qWDTT"
+            textSize = 18f
+            setTextColor(android.graphics.Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        val statusTv = android.widget.TextView(this).apply {
+            text = state.status
+            textSize = 13f
+            setTextColor(android.graphics.Color.parseColor("#B0B8C8"))
+            setPadding(0, 12, 0, 0)
+        }
+        val hintTv = android.widget.TextView(this).apply {
+            text = "1. Войдите по номеру и SMS-коду.  2. (необязательно) откройте свою группу или чат.  3. «Готово»."
+            textSize = 12f
+            setTextColor(android.graphics.Color.parseColor("#B0B8C8"))
+            setPadding(0, 8, 0, 0)
+        }
+        val noteTv = android.widget.TextView(this).apply {
+            text = "Токен и __oneme_device_id хранятся зашифрованными только на устройстве."
+            textSize = 12f
+            setTextColor(android.graphics.Color.parseColor("#B0B8C8"))
+            setPadding(0, 4, 0, 0)
+        }
+        val btnRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setPadding(0, 16, 0, 0)
+        }
+        val cancelBtn = android.widget.Button(this).apply {
+            text = "Отмена"
+            setOnClickListener { finished = true; setResult(RESULT_CANCELED); finish() }
+        }
+        val doneBtn = android.widget.Button(this).apply {
+            text = "Готово"
+            isEnabled = false
+            setOnClickListener { done() }
+        }
+        btnRow.addView(cancelBtn, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(doneBtn, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        header.addView(titleTv)
+        header.addView(statusTv)
+        header.addView(hintTv)
+        header.addView(noteTv)
+        header.addView(btnRow)
+        root.addView(header, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val wv = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.userAgentString = settings.userAgentString.replace("; wv", "")
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            setBackgroundColor(android.graphics.Color.WHITE)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                    return request.url.scheme != "https"
+                }
+                override fun onPageFinished(view: WebView, url: String?) {
+                    state = state.copy(loading = false)
+                    statusTv.text = state.status
+                    handler.removeCallbacks(poll)
+                    handler.postDelayed(poll, 400)
+                }
+                override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                    if (request.isForMainFrame) {
+                        statusTv.text = "Ошибка загрузки: ${error.description}"
+                    }
                 }
             }
+            webChromeClient = android.webkit.WebChromeClient()
+            loadUrl(MAX_WEB)
         }
+        web = wv
+        root.addView(wv, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+
+        // Update done button when session is saved
+        val origPoll = poll
+        // We'll update doneBtn enabled state in onSession via a side effect — see companion for the hook.
+        doneBtnRef = doneBtn
+        statusTvRef = statusTv
     }
+
+    private var doneBtnRef: android.widget.Button? = null
+    private var statusTvRef: android.widget.TextView? = null
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
