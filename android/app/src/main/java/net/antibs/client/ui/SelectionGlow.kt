@@ -67,6 +67,7 @@ private fun rememberLifecycleResumed(): Boolean {
  * - style «Классическая рамка» → the old full [classicColor] border.
  * - otherwise → an accent-coloured glowing L along the left and bottom edges with a rounded bottom-left corner,
  *   animated (running glint / pulse) according to the settings; fades / draws itself in and out when the selection changes.
+ *   PLUS a full rounded outline around the selected server.
  */
 @Composable
 internal fun Modifier.selectionHighlight(
@@ -90,10 +91,11 @@ internal fun Modifier.selectionHighlight(
         else -> {
             val style = SelectionGlowStyle.normalizeStyle(prefs.style)
             val color = SelectionGlowLogic.resolveColor(prefs.color, Accent.current)
-            this.drawWithContent {
-                drawContent()
-                drawSelectionL(color, corner.toPx(), appear, style, phase, calm = false)
-            }
+            this.border(classicWidth, color.copy(alpha = color.alpha * appear * 0.85f), RoundedCornerShape(corner))
+                .drawWithContent {
+                    drawContent()
+                    drawSelectionL(color, corner.toPx(), appear, style, phase, calm = false)
+                }
         }
     }
 }
