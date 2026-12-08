@@ -99,6 +99,11 @@ class DeployRunner(
         onStep(40, "Загрузка файлов на VPS")
         ssh.sftpPut(sess, script, "/tmp/antibs-qwdtt-deploy.sh", "0700")
         ssh.sftpPut(sess, binary, "/tmp/wdtt-server", "0700")
+        // Generate and upload required tokens
+        val adminToken = java.util.UUID.randomUUID().toString().replace("-", "")
+        val mainPassword = java.util.UUID.randomUUID().toString().replace("-", "")
+        ssh.sftpPut(sess, adminToken.toByteArray(), "/tmp/wdtt-admin.token", "0600")
+        ssh.sftpPut(sess, mainPassword.toByteArray(), "/tmp/wdtt-main.password", "0600")
         val env = buildString {
             append("env WDTT_PEER_PORT=${req.ports.peer} WDTT_WG_PORT=${req.ports.wg} ")
             append("WDTT_LOCAL_PORT=${req.ports.local} WDTT_ADMIN_PORT=${req.ports.extra} ")
