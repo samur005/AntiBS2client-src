@@ -64,7 +64,7 @@ class DeployRunner(
 
     private fun exec(sess: Session, cmd: String, timeoutMs: Long, sudo: String?): Pair<Int, String> {
         checkCancel()
-        return ssh.exec(sess, cmd, timeoutMs, sudo)
+        return ssh.exec(sess, cmd, timeoutMs, sudo) { chunk -> onLog(chunk) }
     }
 
     private fun cacheFile(name: String) = File(app.cacheDir, "deploy-$name")
