@@ -120,9 +120,9 @@ fun ssColors(style: ServerStyle): SsColors {
             Color(0xFFF3E6DA), Color(0xFFBFAE9E), Color(0xFF332C26))
         else SsColors(false, Color.White, Color(0xFFF0E2D3), Color(0xFF8B5A00), Color(0xFFFFDDB8),
             Color(0xFF231A12), Color(0xFF6E5C4B), Color(0xFFF6EBDF))
-        else -> if (dark) SsColors(true, Color(0xFF171E31), Color(0xFF26304A), Color(0xFF6CA0FF), cs.primaryContainer,
+        else -> if (dark) SsColors(true, Color(0xFF171E31), Color(0xFF26304A), cs.primary, cs.primaryContainer,
             Color(0xFFE6EAF2), Color(0xFF8B95AB), Color(0xFF171E31))
-        else SsColors(false, Color.White, Color(0xFFE2E8F0), Color(0xFF2557D6), Color(0xFFE3ECFF),
+        else SsColors(false, Color.White, Color(0xFFE2E8F0), cs.primary, Color(0xFFE3ECFF),
             Color(0xFF0F172A), Color(0xFF64748B), Color(0xFFF1F5F9))
     }
 }
