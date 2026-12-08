@@ -55,12 +55,13 @@ object TrafficPresets {
     val SOCIAL_SITES = listOf("geosite:category-social-media-!cn", "geosite:telegram", "geosite:youtube", "geosite:instagram", "geosite:facebook", "geosite:meta", "geosite:twitter", "geosite:tiktok", "geosite:discord", "geosite:whatsapp", "geosite:linkedin", "geosite:signal", "geosite:reddit", "geosite:threads")
     val SOCIAL_IPS = listOf("geoip:telegram", "geoip:facebook", "geoip:twitter")
 
+    private var ruleSeq = 0
     private fun rule(inb: List<String>, key: String, values: List<String>, target: Pair<String, String>) = buildJsonObject {
         put("type", "field")
         putJsonArray("inboundTag") { inb.forEach { add(JsonPrimitive(it)) } }
         putJsonArray(key) { values.forEach { add(JsonPrimitive(it)) } }
         put(target.first, target.second)
-        put("ruleTag", "antibs-preset")
+        put("ruleTag", "antibs-preset-${++ruleSeq}")
     }
 
     /**
@@ -73,6 +74,7 @@ object TrafficPresets {
         /** 2.0.43: «.RU без VPN» via a chosen server (route key to tag) instead of [direct]; private ranges stay direct. */
         ruVia: Pair<String, String>? = null,
     ): List<JsonObject> {
+        ruleSeq = 0
         if (!active(a) || inb.isEmpty()) return emptyList()
         val d = "outboundTag" to direct
         fun known(v: String): Boolean {
@@ -107,7 +109,7 @@ object TrafficPresets {
                 out += buildJsonObject {
                     put("type", "field")
                     putJsonArray("inboundTag") { inb.forEach { add(JsonPrimitive(it)) } }
-                    put("network", "tcp,udp"); put("outboundTag", direct); put("ruleTag", "antibs-preset")
+                    put("network", "tcp,udp"); put("outboundTag", direct); put("ruleTag", "antibs-preset-${++ruleSeq}")
                 }
             }
         }
@@ -123,7 +125,7 @@ object TrafficPresets {
         val port = addr.substringAfter(':', "53")
         return buildJsonObject {
             put("type", "field"); putJsonArray("ip") { add(JsonPrimitive(host)) }; put("port", port)
-            put("outboundTag", direct); put("ruleTag", "antibs-preset")
+            put("outboundTag", direct); put("ruleTag", "antibs-preset-${++ruleSeq}")
         }
     }
 
