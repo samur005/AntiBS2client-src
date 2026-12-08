@@ -87,32 +87,44 @@ class MaxAuthActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Вход в MAX"
-        val wv = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.userAgentString = settings.userAgentString.replace("; wv", "")
-            CookieManager.getInstance().setAcceptCookie(true)
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
-                    val u = request.url
-                    // Stay on MAX / VK ID pages; block app intents.
-                    return u.scheme != "https"
-                }
-                override fun onPageFinished(view: WebView, url: String?) {
-                    state = state.copy(loading = false)
-                    handler.removeCallbacks(poll)
-                    handler.postDelayed(poll, 400)
-                }
-            }
-            loadUrl(MAX_WEB)
-        }
-        web = wv
         setContent {
             AntiBSTheme(ThemeMode.AUTO) {
                 MaxLoginScreen(state, onDone = { done() }, onCancel = { finished = true; setResult(RESULT_CANCELED); finish() }) {
-                    AndroidView({ wv }, Modifier.fillMaxSize())
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                CookieManager.getInstance().setAcceptCookie(true)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                setBackgroundColor(android.graphics.Color.WHITE)
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                                        val u = request.url
+                                        return u.scheme != "https"
+                                    }
+                                    override fun onPageFinished(view: WebView, url: String?) {
+                                        state = state.copy(loading = false, status = "Войдите в свой аккаунт MAX: номер телефона и код из SMS.")
+                                        handler.removeCallbacks(poll)
+                                        handler.postDelayed(poll, 400)
+                                    }
+                                    override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                                        if (request.isForMainFrame) {
+                                            state = state.copy(loading = false, status = "Ошибка загрузки: ${error.description}")
+                                        }
+                                    }
+                                }
+                                webChromeClient = android.webkit.WebChromeClient()
+                                loadUrl(MAX_WEB)
+                                web = this
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
