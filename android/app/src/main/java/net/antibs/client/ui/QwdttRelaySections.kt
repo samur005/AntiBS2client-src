@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +20,13 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -474,8 +482,10 @@ private fun DeployDialog(
     var port by remember { mutableStateOf("22") }
     var user by remember { mutableStateOf("root") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var keyPem by remember { mutableStateOf("") }
     var sudo by remember { mutableStateOf("") }
+    var showSudo by remember { mutableStateOf(false) }
     var peer by remember { mutableStateOf(DeployCatalog.Ports().peer.toString()) }
     var wg by remember { mutableStateOf(DeployCatalog.Ports().wg.toString()) }
     var local by remember { mutableStateOf(DeployCatalog.Ports().local.toString()) }
@@ -564,9 +574,37 @@ private fun DeployDialog(
                 OutlinedTextField(host, { host = it }, label = { Text("Хост") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true)
                 OutlinedTextField(port, { port = it }, label = { Text("Порт SSH") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(user, { user = it }, label = { Text("Пользователь") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Пароль SSH") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(
+                    password, { password = it },
+                    label = { Text("Пароль SSH") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null)
+                        }
+                    },
+                )
                 OutlinedButton(onClick = { keyPicker.launch("*/*") }) { Text(if (keyPem.isBlank()) "Ключ SSH (файл)" else "Ключ выбран") }
-                OutlinedTextField(sudo, { sudo = it }, label = { Text("Пароль sudo (если нужен)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(
+                    keyPem, { keyPem = it },
+                    label = { Text("Ключ SSH (или вставьте)") },
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp),
+                    maxLines = 5,
+                )
+                OutlinedTextField(
+                    sudo, { sudo = it },
+                    label = { Text("Пароль sudo (если нужен)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = if (showSudo) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showSudo = !showSudo }) {
+                            Icon(if (showSudo) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null)
+                        }
+                    },
+                )
                 OutlinedTextField(peer, { peer = it }, label = { Text("Порт peer") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 if (kind != DeployKind.WdttPanel) {
                     OutlinedTextField(wg, { wg = it }, label = { Text("Порт WG") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
