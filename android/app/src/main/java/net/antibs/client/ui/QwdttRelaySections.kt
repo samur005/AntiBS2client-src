@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -635,9 +637,26 @@ private fun DeployDialog(
                     Text("Ссылка получена. Она скопирована не будет, пока вы не нажмёте «Копировать».")
                     TextButton(onClick = { onCopyLink(resultLink) }) { Text("Копировать ссылку") }
                 }
-                if (log.isNotBlank()) {
+                if (log.isNotBlank() || running) {
                     Spacer(Modifier.height(8.dp))
-                    Text(log.takeLast(1500), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Терминал", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 80.dp, max = 200.dp)
+                            .background(Color(0xFF1A1A2E), RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        val scroll = rememberScrollState()
+                        LaunchedEffect(log) { scroll.animateScrollTo(scroll.maxValue) }
+                        Text(
+                            log.ifBlank { "Ожидание вывода..." },
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF00FF88),
+                            modifier = Modifier.verticalScroll(scroll),
+                        )
+                    }
                 }
             }
         },
