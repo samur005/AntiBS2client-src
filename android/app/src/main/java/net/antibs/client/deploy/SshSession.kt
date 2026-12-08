@@ -87,31 +87,53 @@ class SshClient(private val known: KnownHostsStore) {
         return session
     }
 
-    fun exec(session: Session, command: String, timeoutMs: Long, sudoPassword: String? = null): Pair<Int, String> {
+    fun exec(session: Session, command: String, timeoutMs: Long, sudoPassword: String? = null, onOutput: ((String) -> Unit)? = null): Pair<Int, String> {
         val ch = session.openChannel("exec") as ChannelExec
         val cmd = if (!sudoPassword.isNullOrEmpty() && !command.trimStart().startsWith("sudo ")) {
             "sudo -S -p '' bash -lc ${shellQuote(command)}"
         } else command
         ch.setCommand(cmd)
         val out = java.io.ByteArrayOutputStream()
-        ch.setOutputStream(out)
-        ch.setErrStream(out)
+        val input = java.io.PipedInputStream()
+        val output = java.io.PipedOutputStream(input)
+        ch.setOutputStream(output)
+        ch.setErrStream(output)
         ch.connect()
         if (!sudoPassword.isNullOrEmpty()) {
             ch.outputStream.write((sudoPassword + "\n").toByteArray(Charsets.UTF_8))
             ch.outputStream.flush()
         }
         val start = System.currentTimeMillis()
+        val buf = ByteArray(1024)
+        val sb = StringBuilder()
         while (!ch.isClosed) {
             if (System.currentTimeMillis() - start > timeoutMs) {
                 ch.disconnect()
                 error("Команда на сервере превысила время ожидания")
             }
-            Thread.sleep(150)
+            val avail = input.available()
+            if (avail > 0) {
+                val n = input.read(buf, 0, minOf(avail, buf.size))
+                if (n > 0) {
+                    val chunk = String(buf, 0, n, Charsets.UTF_8)
+                    sb.append(chunk)
+                    onOutput?.invoke(chunk)
+                }
+            }
+            Thread.sleep(100)
+        }
+        // Drain remaining
+        while (input.available() > 0) {
+            val n = input.read(buf, 0, minOf(input.available(), buf.size))
+            if (n > 0) {
+                val chunk = String(buf, 0, n, Charsets.UTF_8)
+                sb.append(chunk)
+                onOutput?.invoke(chunk)
+            }
         }
         val code = ch.exitStatus
         ch.disconnect()
-        return code to out.toString("UTF-8")
+        return code to sb.toString()
     }
 
     fun sftpPut(session: Session, data: ByteArray, remotePath: String, mode: String = "0600") {
