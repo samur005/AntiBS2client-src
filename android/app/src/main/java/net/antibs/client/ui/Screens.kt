@@ -1818,9 +1818,10 @@ internal fun ServerRow(
     // No L-line on the selected server row any more: it keeps only a subtle background tint
     // (+ the old full border when «Классическая рамка» is chosen). The L lives on the list canvas (group) only.
     val classicSel = selected && SelectionGlowLogic.isClassic(glowPrefs)
+    val accent = MaterialTheme.colorScheme.primary
     val outline = when {
-        classicSel -> Modifier.border(2.dp, AntiBSColors.Blue, shape)
-        selected || canvas -> Modifier
+        selected -> Modifier.border(2.dp, accent, shape)
+        canvas -> Modifier
         else -> Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
     }
     Surface(
@@ -2870,4 +2871,4 @@ internal val BANNER_TRIM = 13.dp
 /** 2.0.14: leading icon for ⋮ menu items (uniform size/tint; destructive = red). */
 @Composable
 internal fun MenuIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, danger: Boolean = false) =
-    Icon(icon, null, modifier = Modifier.size(20.dp), tint = if (danger) AntiBSColors.Err else MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(icon, null, modifier = Modifier.size(20.dp), tint = if (danger) AntiBSColors.Err else MaterialTheme.colorScheme.primary)
