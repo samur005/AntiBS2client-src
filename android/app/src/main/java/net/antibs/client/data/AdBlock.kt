@@ -178,7 +178,10 @@ object AdBlock {
         val existing = outs.firstOrNull { str(it, "tag") == BLOCK_TAG }
         val blockTag = if (existing == null || str(existing, "protocol")?.lowercase() == "blackhole") BLOCK_TAG else TAG
         val routing = (cfg["routing"] as? JsonObject).orEmpty()
-        val oldRules = (routing["rules"] as? JsonArray).orEmpty().filterNot { str(it, "ruleTag") in OUR_RULE_TAGS }
+        val oldRules = (routing["rules"] as? JsonArray).orEmpty().filterNot { 
+            val tag = str(it, "ruleTag") ?: return@filterNot false
+            tag in OUR_RULE_TAGS || tag.startsWith("antibs-preset-")
+        }
         val catchAll = oldRules.firstOrNull { r ->
             val o = r as? JsonObject ?: return@firstOrNull false
             (o["balancerTag"] != null || o["outboundTag"] != null) && o.keys.all { it in setOf("type", "network", "balancerTag", "outboundTag", "ruleTag") }
