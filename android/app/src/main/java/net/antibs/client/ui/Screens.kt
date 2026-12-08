@@ -1900,7 +1900,7 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
     val view = androidx.compose.ui.platform.LocalView.current
     val muted = c.muted
     val onCard = c.onCard
-    val timer = if (since > 0L) UiLogic.formatSession(System.currentTimeMillis() - since) else "00:00:00"
+    val timer = UiLogic.powerTimerText(state, since, System.currentTimeMillis())
     val green = Color(0xFF2E8B57) // medium-dark green
     val grayOff = if (c.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val btnColor = if (connected) green else grayOff
