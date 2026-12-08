@@ -98,7 +98,7 @@ class DeployRunner(
         if (DeployDownload.unsafeLegacyWgServer(binary)) error("Бинарник сервера похож на устаревший (wg0 /etc/wireguard без wdtt0)")
         onStep(40, "Загрузка файлов на VPS")
         ssh.sftpPut(sess, script, "/tmp/antibs-qwdtt-deploy.sh", "0700")
-        ssh.sftpPut(sess, binary, "/tmp/antibs-qwdtt-server", "0700")
+        ssh.sftpPut(sess, binary, "/tmp/wdtt-server", "0700")
         val env = buildString {
             append("env WDTT_PEER_PORT=${req.ports.peer} WDTT_WG_PORT=${req.ports.wg} ")
             append("WDTT_LOCAL_PORT=${req.ports.local} WDTT_ADMIN_PORT=${req.ports.extra} ")
@@ -108,7 +108,7 @@ class DeployRunner(
         onStep(60, "Запуск официального install-скрипта")
         val (code, out) = exec(
             sess,
-            "$env bash /tmp/antibs-qwdtt-deploy.sh /tmp/antibs-qwdtt-server",
+            "$env bash /tmp/antibs-qwdtt-deploy.sh",
             30 * 60_000L,
             req.sudoPassword,
         )
