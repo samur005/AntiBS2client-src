@@ -1903,19 +1903,23 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
     val timer = UiLogic.powerTimerText(state, since, System.currentTimeMillis())
     val green = Color(0xFF2E8B57) // medium-dark green
     val red = Color(0xFFB4232F)
+    val yellow = Color(0xFFF9A825) // amber/yellow for connecting
     val grayOff = if (c.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val showError = problem || state == ConnState.ERROR
+    val connecting = state == ConnState.CONNECTING
     val btnColor = when {
         showError -> red
+        connecting -> yellow
         connected -> green
         else -> grayOff
     }
     val btnText = when {
         showError -> "Ошибка"
+        connecting -> "Подключение…"
         connected -> "Отключить"
         else -> "Подключить"
     }
-    val btnTextColor = if (connected || showError) Color.White else onCard
+    val btnTextColor = if (connected || showError || connecting) Color.White else onCard
 
     fun fire() {
         if (busy) return
