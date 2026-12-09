@@ -1900,7 +1900,13 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
     val view = androidx.compose.ui.platform.LocalView.current
     val muted = c.muted
     val onCard = c.onCard
-    val timer = UiLogic.powerTimerText(state, since, System.currentTimeMillis())
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state) {
+        if (state == ConnState.CONNECTED) {
+            while (true) { delay(1000); now = System.currentTimeMillis() }
+        }
+    }
+    val timer = UiLogic.powerTimerText(state, since, now)
     val green = Color(0xFF2E8B57) // medium-dark green
     val red = Color(0xFFB4232F)
     val yellow = Color(0xFFF9A825) // amber/yellow for connecting
