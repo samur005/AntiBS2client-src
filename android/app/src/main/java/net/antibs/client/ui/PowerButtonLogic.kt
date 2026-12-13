@@ -32,12 +32,39 @@ object PowerButtonLogic {
         return PowerButtonStyle.normalizeEffect(prefs.effect) != PowerButtonStyle.EFFECT_NONE
     }
 
+    fun buttonFill(
+        connected: Boolean,
+        connecting: Boolean,
+        problem: Boolean,
+        prefs: PowerButtonStyle,
+        accent: Color,
+        off: Color,
+    ): Color = when {
+        problem -> Color(0xFFB4232F)
+        connecting -> Color(0xFFF9A825)
+        connected -> fillColor(prefs.color, accent)
+        else -> off
+    }
+
+    fun buttonText(
+        connected: Boolean,
+        connecting: Boolean,
+        problem: Boolean,
+        prefs: PowerButtonStyle,
+        fill: Color,
+        off: Color,
+    ): Color = when {
+        problem || connecting -> Color.White
+        connected -> onTextColor(prefs.textColor, fill)
+        else -> off
+    }
+
     fun effectOf(prefs: PowerButtonStyle): String = PowerButtonStyle.normalizeEffect(prefs.effect)
 
     fun fillColor(colorKey: String, accent: Color): Color {
         val key = PowerButtonStyle.normalizeColor(colorKey)
         return when (key) {
-            PowerButtonStyle.COLOR_AUTO -> Color(0xFF1DBF72)
+            PowerButtonStyle.COLOR_AUTO -> Color(0xFF2E8B57)
             PowerButtonStyle.COLOR_ACCENT -> accent
             else -> Color(Accent.argbOf(key).toInt())
         }

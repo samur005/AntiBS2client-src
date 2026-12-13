@@ -1,5 +1,6 @@
 package net.antibs.client.ui
 
+import androidx.compose.ui.graphics.Color
 import net.antibs.client.data.PowerButtonStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +38,27 @@ class PowerButtonLogicTest {
         assertFalse(PowerButtonLogic.shouldLive(true, false, def, true, visible = false))
         assertFalse(PowerButtonLogic.shouldLive(true, false, def.copy(effect = PowerButtonStyle.EFFECT_NONE), true, true))
         assertTrue(PowerButtonLogic.shouldLive(true, false, def.copy(effect = PowerButtonStyle.EFFECT_GLOW), true, true))
+    }
+
+    @Test fun checkedColorsApplyEvenWithoutMotion() {
+        val accent = Color(0xFF22D3EE)
+        val off = Color.Gray
+        val prefs = def.copy(color = "pink", textColor = "black", anim = false)
+        val fill = PowerButtonLogic.buttonFill(true, false, false, prefs, accent, off)
+        assertEquals(Color(0xFFE91E63), fill)
+        assertEquals(Color(0xFF0F172A), PowerButtonLogic.buttonText(true, false, false, prefs, fill, off))
+        assertEquals(accent, PowerButtonLogic.buttonFill(true, false, false, prefs.copy(color = "accent"), accent, off))
+    }
+
+    @Test fun alertAndOffAppearancesKeepTheirStatusColors() {
+        val accent = Color.Cyan
+        val off = Color.Gray
+        val prefs = def.copy(color = "pink", textColor = "black")
+        assertEquals(Color(0xFF2E8B57), PowerButtonLogic.buttonFill(true, false, false, def, accent, off))
+        assertEquals(Color(0xFFF9A825), PowerButtonLogic.buttonFill(false, true, false, prefs, accent, off))
+        assertEquals(Color(0xFFB4232F), PowerButtonLogic.buttonFill(true, false, true, prefs, accent, off))
+        assertEquals(off, PowerButtonLogic.buttonFill(false, false, false, prefs, accent, off))
+        assertEquals(Color.White, PowerButtonLogic.buttonText(true, false, true, prefs, accent, off))
     }
 
     @Test fun animationsFollowToggleAndSystemFlag() {
