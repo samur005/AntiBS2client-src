@@ -1889,14 +1889,12 @@ internal fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
  * Session timer on the right.
  */
 @Composable
-internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false, onClick: () -> Unit, haptics: Boolean = true, prefs: net.antibs.client.data.PowerButtonStyle = net.antibs.client.data.PowerButtonStyle()) {
+internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false, onClick: () -> Unit, haptics: Boolean = true, prefs: net.antibs.client.data.PowerButtonStyle = net.antibs.client.data.PowerButtonStyle(), preview: Boolean = false) {
     val style = LocalAppStyle.current
     val c = ssColors(style)
     val shape = RoundedCornerShape(16.dp)
-    val on = UiLogic.powerSelectedOn(state)
     val busy = UiLogic.powerBusy(state)
     val connected = state == ConnState.CONNECTED
-    val isTv = LocalIsTv.current
     val view = androidx.compose.ui.platform.LocalView.current
     val muted = c.muted
     val onCard = c.onCard
@@ -1907,25 +1905,40 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
         }
     }
     val timer = UiLogic.powerTimerText(state, since, now)
-    val green = Color(0xFF2E8B57) // medium-dark green
-    val red = Color(0xFFB4232F)
-    val yellow = Color(0xFFF9A825) // amber/yellow for connecting
     val grayOff = if (c.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val showError = problem || state == ConnState.ERROR
     val connecting = state == ConnState.CONNECTING
-    val btnColor = when {
-        showError -> red
-        connecting -> yellow
-        connected -> green
-        else -> grayOff
-    }
+    val motionOk = PowerButtonLogic.motionOk(LocalContext.current)
+    val animate = PowerButtonLogic.shouldAnimate(prefs, motionOk)
+    val targetColor = PowerButtonLogic.buttonFill(
+        connected, connecting, showError, prefs, AntiBSColors.Blue, grayOff,
+    )
+    val animatedColor by animateColorAsState(
+        targetColor, animationSpec = if (animate) tween(250) else snap(), label = "power-color",
+    )
+    val btnColor = if (animate) animatedColor else targetColor
+    val effect = PowerButtonLogic.effectOf(prefs)
+    val live = PowerButtonLogic.shouldLive(connected, showError, prefs, motionOk, visible = view.isShown)
+    val phase = if (live) {
+        val shimmer = effect == net.antibs.client.data.PowerButtonStyle.EFFECT_SHIMMER
+        rememberInfiniteTransition(label = "power-effect").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = if (shimmer) tween(2400, easing = LinearEasing)
+                    else tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = if (shimmer) RepeatMode.Restart else RepeatMode.Reverse,
+            ),
+            label = "power-phase",
+        )
+    } else null
     val btnText = when {
         showError -> "Ошибка"
         connecting -> "Подключение…"
         connected -> "Отключить"
         else -> "Подключить"
     }
-    val btnTextColor = if (connected || showError || connecting) Color.White else onCard
+    val btnTextColor = PowerButtonLogic.buttonText(connected, connecting, showError, prefs, btnColor, onCard)
 
     fun fire() {
         if (busy) return
@@ -1943,8 +1956,30 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
                 .height(48.dp)
                 .clip(shape)
                 .background(btnColor)
-                .clickable(enabled = !busy) { fire() }
-                .semantics { contentDescription = btnText; role = Role.Button },
+                .drawWithContent {
+                    val progress = phase?.value
+                    if (progress != null) {
+                        when (effect) {
+                            net.antibs.client.data.PowerButtonStyle.EFFECT_SHIMMER -> {
+                                val center = size.width * (-0.3f + 1.6f * progress)
+                                val spread = size.width * 0.26f
+                                drawRect(Brush.linearGradient(
+                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.24f), Color.Transparent),
+                                    start = Offset(center - spread, 0f),
+                                    end = Offset(center + spread, size.height),
+                                ))
+                            }
+                            net.antibs.client.data.PowerButtonStyle.EFFECT_GLOW -> drawRect(Brush.radialGradient(
+                                listOf(Color.White.copy(alpha = 0.17f + 0.19f * progress), Color.Transparent),
+                                radius = (size.width * 0.55f).coerceAtLeast(1f),
+                            ))
+                            else -> drawRect(Color.White.copy(alpha = 0.03f + 0.12f * progress))
+                        }
+                    }
+                    drawContent()
+                }
+                .then(if (preview) Modifier else Modifier.clickable(enabled = !busy) { fire() })
+                .semantics { contentDescription = btnText; if (!preview) role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,17 +45,19 @@ internal fun PowerButtonPage(vm: AppViewModel, onBack: () -> Unit) {
         vm.setAdv { it.copy(powerButton = f(it.powerButton)) }
     }
     val accent = AntiBSColors.Blue
+    val previewSince = remember { System.currentTimeMillis() - 754_000 }
     SettingsScaffold("Кнопка питания", onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            HintText("Цвет и живой эффект относятся к состоянию «подключено». Пока идёт подключение, ползунок остаётся оранжевым, при ошибке — красным. Живые эффекты останавливаются, если кнопка не на экране, VPN выключен, анимация отключена или в системе включено «Убрать анимацию».")
+            HintText("Цвета и эффекты применяются при подключённом VPN. Предпросмотр показывает это состояние даже без VPN. При подключении кнопка остаётся жёлтой, при ошибке — красной. Живые эффекты учитывают настройку анимации в приложении и в системе.")
             SettingsCard("Просмотр") {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     PowerToggle(
                         state = ConnState.CONNECTED,
-                        since = System.currentTimeMillis() - 754_000,
+                        since = previewSince,
                         onClick = {},
                         haptics = st.adv.haptics,
                         prefs = p,
+                        preview = true,
                     )
                 }
             }
@@ -62,7 +65,7 @@ internal fun PowerButtonPage(vm: AppViewModel, onBack: () -> Unit) {
                 SwatchRow(
                     selected = PowerButtonStyle.normalizeColor(p.color),
                     extras = listOf(
-                        PowerButtonStyle.COLOR_AUTO to Color(0xFF1DBF72),
+                        PowerButtonStyle.COLOR_AUTO to PowerButtonLogic.fillColor(PowerButtonStyle.COLOR_AUTO, accent),
                         PowerButtonStyle.COLOR_ACCENT to accent,
                     ),
                     onPick = { v -> set { it.copy(color = v) } },
@@ -109,7 +112,7 @@ internal fun PowerButtonPage(vm: AppViewModel, onBack: () -> Unit) {
                 SwitchRow(
                     "Анимация кнопки",
                     p.anim,
-                    subtitle = "Сдвиг ползунка и переходы цвета. Если выключить, живые эффекты тоже не проигрываются.",
+                    subtitle = "Переходы цвета. Если выключить, живые эффекты тоже не проигрываются.",
                 ) { v -> set { it.copy(anim = v) } }
             }
         }
