@@ -96,6 +96,12 @@
                 <data android:scheme="olcrtc"/>
                 <data android:scheme="openconnect"/>
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="happ" android:host="add" android:pathPrefix="/"/>
+            </intent-filter>
             <!-- 1.0.43: «Магазин» — the panel's /pay/return page hands the user back -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

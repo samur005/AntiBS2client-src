@@ -94,6 +94,8 @@ object SubscriptionParser {
         val announce: String = "",
         val routing: String = "",
         val fileName: String = "",
+        val colorProfile: SubscriptionColorProfile? = null,
+        val hideSettings: String? = null,
     )
 
     /**
@@ -102,19 +104,26 @@ object SubscriptionParser {
      * `#profile-title: …` / `//profile-title: …` (plain, %-encoded, or `base64:…`).
      * Those lines are stripped so they never become hosts; the first title wins.
      */
-    data class BodyMeta(val title: String? = null)
+    data class BodyMeta(val title: String? = null, val colorProfile: SubscriptionColorProfile? = null)
 
     private val bodyProfileTitle = Regex("""^(?:#|//)\s*profile-title\s*[:=]\s*(.*)$""", RegexOption.IGNORE_CASE)
 
+    private val bodyColorProfile = Regex("""^(?:#|//)\s*color-profile\s*[:=]\s*(.*)$""", RegexOption.IGNORE_CASE)
+
     fun extractBodyMeta(text: String): Pair<String, BodyMeta> {
-        if (!text.contains("profile-title", ignoreCase = true)) return text to BodyMeta()
+        if (!text.contains("profile-title", ignoreCase = true) &&
+            !text.contains("color-profile", ignoreCase = true)) return text to BodyMeta()
         var title: String? = null
+        var colorProfile: SubscriptionColorProfile? = null
         val kept = text.lines().filter { line ->
-            val m = bodyProfileTitle.find(line.trim()) ?: return@filter true
-            if (title == null) title = parseProfileTitle(m.groupValues[1].trim())
-            false
+            val trimmed = line.trim()
+            val m = bodyProfileTitle.find(trimmed)
+            val c = if (m == null) bodyColorProfile.find(trimmed) else null
+            if (m != null && title == null) title = parseProfileTitle(m.groupValues[1].trim())
+            if (c != null && colorProfile == null) colorProfile = SubscriptionColorProfile.parse(c.groupValues[1])
+            m == null && c == null
         }
-        return kept.joinToString("\n") to BodyMeta(title)
+        return kept.joinToString("\n") to BodyMeta(title, colorProfile)
     }
 
     /** Header names are matched case-insensitively; null keys (HTTP status line) are ignored. */
@@ -130,6 +139,8 @@ object SubscriptionParser {
             announce = decodeHeaderValue(h["announce"]),
             routing = decodeHeaderValue(h["routing"]),
             fileName = parseContentDispositionFilename(h["content-disposition"]),
+            colorProfile = SubscriptionColorProfile.parse(h["color-profile"]),
+            hideSettings = h["hide-settings"],
         )
     }
 
@@ -145,6 +156,8 @@ object SubscriptionParser {
             // header wins; otherwise routing found in the body (happ://routing line, #routing meta, Xray JSON routing)
             routing = headers.routing.ifBlank { it.routing },
             fileName = headers.fileName,
+            colorProfile = headers.colorProfile ?: it.colorProfile,
+            exportAllowed = SubscriptionExport.providerAllows(headers.hideSettings, body),
         ) }
 
     private fun parseBody(body: String, subscriptionId: String?, headers: SubHeaders): RemoteSubscription? {
@@ -153,9 +166,11 @@ object SubscriptionParser {
         if (text.isEmpty()) return null
         var bodyRouting: String? = null
         var bodyTitle: String? = null
+        var bodyColorProfile: SubscriptionColorProfile? = null
         fun absorbMeta(src: String): String {
             val (rest, meta) = extractBodyMeta(src)
             if (bodyTitle == null) bodyTitle = meta.title
+            if (bodyColorProfile == null) bodyColorProfile = meta.colorProfile
             return rest
         }
         SubscriptionRouting.extractFromBody(text).let { (t, r) -> text = absorbMeta(t).trim(); bodyRouting = r }
@@ -173,6 +188,7 @@ object SubscriptionParser {
             parseQwdttJson(text, subscriptionId)?.let { q ->
                 return q.copy(
                     title = q.title ?: title,
+                    colorProfile = bodyColorProfile,
                     upload = ui.upload, download = ui.download, total = ui.total, expireEpoch = ui.expire,
                 )
             }
@@ -183,7 +199,7 @@ object SubscriptionParser {
                     return RemoteSubscription(
                         kind = "remnawave", title = title, description = "",
                         upload = ui.upload, download = ui.download, total = ui.total, expireEpoch = ui.expire,
-                        trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = sb, routing = bodyRouting.orEmpty(),
+                        trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = sb, routing = bodyRouting.orEmpty(), colorProfile = bodyColorProfile,
                     )
                 }
             }
@@ -199,7 +215,7 @@ object SubscriptionParser {
             return RemoteSubscription(
                 kind = "remnawave", title = title, description = "",
                 upload = ui.upload, download = ui.download, total = ui.total, expireEpoch = ui.expire,
-                trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = uniqueIds(xs), routing = xr.orEmpty(),
+                trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = uniqueIds(xs), routing = xr.orEmpty(), colorProfile = bodyColorProfile,
             )
         }
         // Clash / mihomo YAML — every proxy type the app can actually run (not only Snell).
@@ -212,7 +228,7 @@ object SubscriptionParser {
         return RemoteSubscription(
             kind = kind, title = title, description = "",
             upload = ui.upload, download = ui.download, total = ui.total, expireEpoch = ui.expire,
-            trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = servers, routing = bodyRouting.orEmpty(),
+            trafficUsedMb = 0.0, trafficLimitMb = 0.0, servers = servers, routing = bodyRouting.orEmpty(), colorProfile = bodyColorProfile,
         )
     }
 
@@ -249,7 +265,7 @@ object SubscriptionParser {
             val real = outs.filter { (it["protocol"] as? JsonPrimitive)?.contentOrNull?.lowercase() !in PLUMBING }
             if (real.isEmpty()) return@mapIndexedNotNull null
             val main = real.firstOrNull { (it["tag"] as? JsonPrimitive)?.contentOrNull == "proxy" } ?: real.first()
-            val chained = real.size > 1 || outs.any { o ->
+            val chained = real.size > 1 || AutoSelect.balancerTagOf(cfg) != null || outs.any { o ->
                 val so = (o["streamSettings"] as? JsonObject)?.get("sockopt") as? JsonObject
                 so?.get("dialerProxy") != null || o["proxySettings"] != null
             }

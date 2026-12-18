@@ -8,19 +8,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -80,16 +79,29 @@ object ThemeResolver {
             darkOnSurfaceArgb != 0xFF000000L
 }
 
-/** 1.0.40: accent colour presets («Акцентный цвет»); "system" = Material You (Android 12+). */
+/** Accent presets. The stored "system" option follows the current theme’s main text. */
 object Accent {
     const val DEFAULT = "blue"
+    const val SYSTEM = "system"
     val presets: List<Triple<String, String, Long>> = listOf(
         Triple(DEFAULT, "Синий", 0xFF4C8DFF), Triple("purple", "Фиолетовый", 0xFF7A5CFF), Triple("pink", "Розовый", 0xFFE91E63),
         Triple("red", "Красный", 0xFFE53935), Triple("orange", "Оранжевый", 0xFFFF6D00), Triple("amber", "Янтарный", 0xFFFFC107),
         Triple("green", "Зелёный", 0xFF0F9D58), Triple("teal", "Бирюзовый", 0xFF009688),
     )
     fun argbOf(key: String): Long = presets.firstOrNull { it.first == key }?.third ?: presets.first().third
-    fun label(key: String): String = if (key == "system") "Как в системе (Material You)" else presets.firstOrNull { it.first == key }?.second ?: "Синий"
+    fun label(key: String): String = if (key == SYSTEM) "Как в системе" else presets.firstOrNull { it.first == key }?.second ?: "Синий"
+
+    internal fun applyToScheme(key: String, scheme: ColorScheme): ColorScheme {
+        if (key != SYSTEM) return scheme
+        val text = scheme.onBackground
+        return scheme.copy(
+            primary = text,
+            onPrimary = onColor(text),
+            primaryContainer = scheme.surfaceVariant,
+            onPrimaryContainer = text,
+            inversePrimary = scheme.inverseOnSurface,
+        )
+    }
 
     var current by mutableStateOf(Color(0xFF4C8DFF))
     var isDefault by mutableStateOf(true)
@@ -97,6 +109,22 @@ object Accent {
     fun deep(c: Color): Color = Color(red = c.red * 0.82f, green = c.green * 0.82f, blue = c.blue * 0.88f, alpha = 1f)
     fun onColor(c: Color): Color = if (ThemeResolver.luminance(argbLong(c)) > 0.62) Color(0xFF1A1C1F) else Color.White
     private fun argbLong(c: Color): Long = (0xFFL shl 24) or ((c.red * 255).toLong() shl 16) or ((c.green * 255).toLong() shl 8) or (c.blue * 255).toLong()
+}
+
+internal val LocalSystemAccent = compositionLocalOf { false }
+
+internal data class FilledAccentColors(val fill: Color, val content: Color)
+
+/** The accent is the fill here, not the content. Use its paired foreground for the neutral preset. */
+internal fun filledAccentColors(
+    systemAccent: Boolean,
+    scheme: ColorScheme,
+    presetFill: Color,
+    muted: Boolean = false,
+): FilledAccentColors = when {
+    !systemAccent -> FilledAccentColors(presetFill, Color.White)
+    muted -> FilledAccentColors(scheme.primaryContainer, scheme.onPrimaryContainer)
+    else -> FilledAccentColors(scheme.primary, scheme.onPrimary)
 }
 
 object AntiBSColors {
@@ -129,9 +157,9 @@ object AntiBSColors {
         else Brush.linearGradient(listOf(Accent.current, Accent.deep(Accent.current)))
 }
 
-private fun darkScheme(amoled: Boolean) = darkColorScheme(
-    primary = AntiBSColors.Blue,
-    onPrimary = Accent.onColor(AntiBSColors.Blue),
+private fun darkScheme(amoled: Boolean, primary: Color) = darkColorScheme(
+    primary = primary,
+    onPrimary = Accent.onColor(primary),
     secondary = AntiBSColors.Purple,
     onSecondary = Color.White,
     tertiary = AntiBSColors.Section,
@@ -145,9 +173,9 @@ private fun darkScheme(amoled: Boolean) = darkColorScheme(
     error = AntiBSColors.Err,
 )
 
-private fun lightScheme() = lightColorScheme(
-    primary = AntiBSColors.BlueDeep,
-    onPrimary = Accent.onColor(AntiBSColors.BlueDeep),
+private fun lightScheme(primary: Color) = lightColorScheme(
+    primary = primary,
+    onPrimary = Accent.onColor(primary),
     secondary = Color(0xFF6D5BD0),
     onSecondary = Color.White,
     tertiary = AntiBSColors.Section,
@@ -171,15 +199,16 @@ fun AntiBSTheme(
     content: @Composable () -> Unit,
 ) {
     val dark = isDark(mode)
-    val ctx = LocalContext.current
-    val accentColor = if (accent == "system" && android.os.Build.VERSION.SDK_INT >= 31) {
-        (if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)).primary
-    } else Color(Accent.argbOf(accent))
-    Accent.current = accentColor
-    Accent.isDefault = accent == Accent.DEFAULT || (accent == "system" && android.os.Build.VERSION.SDK_INT < 31)
-    val scheme = StyleTheme.colors(style, dark, mode == ThemeMode.AMOLED, if (dark) darkScheme(mode == ThemeMode.AMOLED) else lightScheme())
-    // styles: the whole app (AntiBSColors.Blue users included) follows the style accent
-    if (style != ServerStyle.CLASSIC) { Accent.current = scheme.primary; Accent.isDefault = false }
+    val preset = Color(Accent.argbOf(accent))
+    val defaultPreset = accent == Accent.DEFAULT
+    val amoled = mode == ThemeMode.AMOLED
+    val baseScheme = if (dark) darkScheme(amoled, preset)
+        else lightScheme(if (defaultPreset) Color(0xFF2F6BFF) else Accent.deep(preset))
+    val scheme = Accent.applyToScheme(accent, StyleTheme.colors(style, dark, amoled, baseScheme))
+    // Keep custom UI accents in sync with Material controls.
+    val useSchemeAccent = accent == Accent.SYSTEM || style != ServerStyle.CLASSIC
+    Accent.current = if (useSchemeAccent) scheme.primary else preset
+    Accent.isDefault = defaultPreset && !useSchemeAccent
     val typography = rememberAppTypography(fontFamily)
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -199,6 +228,7 @@ fun AntiBSTheme(
         // Texts with their own lineHeight or a typography style (buttons, chips, dialogs' titles) are unaffected.
         CompositionLocalProvider(
             LocalContentColor provides scheme.onBackground, LocalAppStyle provides style,
+            LocalSystemAccent provides (accent == Accent.SYSTEM),
             androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = APP_LINE_HEIGHT),
         ) {
             val ctx = androidx.compose.ui.platform.LocalContext.current

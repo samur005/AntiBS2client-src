@@ -482,7 +482,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
         )
         "theme" -> ChoiceDialog("Тема оформления", themeChoices, ui.theme.name.lowercase(), { vm.setTheme(themeFrom(it)) }, { dialog = null })
         "accent" -> ChoiceDialog("Акцентный цвет",
-            (if (Build.VERSION.SDK_INT >= 31) listOf("system" to Accent.label("system")) else emptyList()) + Accent.presets.map { it.first to it.second },
+            listOf(Accent.SYSTEM to Accent.label(Accent.SYSTEM)) + Accent.presets.map { it.first to it.second },
             a.accent, { v -> vm.setAdv { it.copy(accent = v) } }, { dialog = null })
         "font" -> FontChoiceDialog(AppFonts.normalize(a.fontFamily), { v -> vm.setAdv { it.copy(fontFamily = v) } }, { dialog = null })
         "notif" -> ChoiceDialog("Трафик в уведомлении", listOf("off", "speed", "total", "both").map { it to notifLabel(it) }, a.notifTraffic,

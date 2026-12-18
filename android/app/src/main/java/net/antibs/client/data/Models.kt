@@ -317,7 +317,12 @@ data class Subscription(
     val hostOverrides: Map<String, HostOverride> = emptyMap(),
     /** 2.0.35: after a completed ping of this subscription (or ping-all), hide unreachable hosts. Default on. */
     val autoDeleteUnreachable: Boolean = true,
-)
+    val colorProfile: SubscriptionColorProfile? = null,
+    val useSubscriptionColors: Boolean = false,
+    val exportAllowed: Boolean = false,
+) {
+    val enabledColorProfile: SubscriptionColorProfile? get() = colorProfile.takeIf { useSubscriptionColors }
+}
 
 /** 1.0.22: an edited subscription host: [profile] is what the user saved, [original] what the subscription delivered. */
 @Serializable
@@ -389,4 +394,6 @@ data class RemoteSubscription(
     val updateIntervalHours: Int = 0,
     val routing: String = "",
     val fileName: String = "",
+    val colorProfile: SubscriptionColorProfile? = null,
+    val exportAllowed: Boolean = false,
 )

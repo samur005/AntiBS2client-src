@@ -1,5 +1,9 @@
 package net.antibs.client.ui
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import net.antibs.client.data.EngineKind
 import net.antibs.client.data.ProtocolSupport
 import net.antibs.client.data.LinkParser
@@ -28,6 +32,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeAndUiTest {
+    @Test fun systemAccentUsesMainTextAcrossThemesAndStyles() {
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            val text = if (dark) Color(0xFFE8EAED) else Color(0xFF1A1C1F)
+            val orange = Color(0xFFFFB77C)
+            val base = if (dark) darkColorScheme(primary = orange, onBackground = text)
+                else lightColorScheme(primary = orange, onBackground = text)
+            for (style in ServerStyle.entries) {
+                val styled = StyleTheme.colors(style, dark, amoled, base)
+                val result = Accent.applyToScheme(Accent.SYSTEM, styled)
+                assertEquals(styled.onBackground, result.primary)
+                assertEquals(styled.onBackground, result.onPrimaryContainer)
+                assertEquals(styled.surfaceVariant, result.primaryContainer)
+                assertEquals(styled.background, result.background)
+                assertEquals(styled.error, result.error)
+                assertEquals(if (dark) Color(0xFF1A1C1F) else Color.White, result.onPrimary)
+                assertTrue(styled === Accent.applyToScheme("orange", styled))
+            }
+        }
+        assertEquals("Как в системе", Accent.label(Accent.SYSTEM))
+    }
+
     @Test fun themePreferenceRecomputesColors() {
         var stored = "auto"
         assertTrue(UiLogic.darkFromStored(stored, systemDark = true))
@@ -42,6 +67,33 @@ class ThemeAndUiTest {
         assertTrue(ThemeResolver.darkTextIsReadable())
         assertTrue(ThemeResolver.luminance(ThemeResolver.darkOnBackgroundArgb) > ThemeResolver.luminance(ThemeResolver.darkBackgroundArgb))
         assertTrue(ThemeResolver.luminance(ThemeResolver.lightBackgroundArgb) > ThemeResolver.luminance(ThemeResolver.lightOnBackgroundArgb))
+    }
+
+    @Test fun neutralFilledControlsKeepReadableForegroundsAcrossThemesAndStyles() {
+        val legacyFill = Color(0xFFFFB77C)
+        fun contrast(a: Color, b: Color): Float {
+            val (bright, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
+            return (bright + 0.05f) / (dark + 0.05f)
+        }
+
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            val base = if (dark) darkColorScheme(
+                background = Color(if (amoled) ThemeResolver.amoledBackgroundArgb else ThemeResolver.darkBackgroundArgb),
+                onBackground = Color(ThemeResolver.darkOnBackgroundArgb),
+            ) else lightColorScheme(onBackground = Color(ThemeResolver.lightOnBackgroundArgb))
+            for (style in ServerStyle.entries) {
+                val styled = StyleTheme.colors(style, dark, amoled, base)
+                val scheme = Accent.applyToScheme(Accent.SYSTEM, styled)
+                val selected = filledAccentColors(true, scheme, legacyFill)
+                assertEquals(styled.onBackground, selected.fill)
+                assertTrue("$style dark=$dark amoled=$amoled", contrast(selected.content, selected.fill) >= 4.5f)
+                assertTrue(contrast(selected.fill, scheme.surface) >= 3f)
+                val disabled = filledAccentColors(true, scheme, legacyFill, muted = true)
+                assertNotEquals(selected.fill, disabled.fill)
+                assertTrue(contrast(disabled.content, disabled.fill) >= 3f)
+                assertEquals(FilledAccentColors(legacyFill, Color.White), filledAccentColors(false, scheme, legacyFill))
+            }
+        }
     }
 
     @Test fun settingsStateCopyAppliesThemeImmediately() {

@@ -28,13 +28,13 @@ android {
         applicationId = "fun.antibs.client"
         minSdk = 26
         targetSdk = 36
-        versionCode = 143
-        versionName = "2.3.28"
+        versionCode = 148
+        versionName = "2.3.33-beta.1"
         ndk { abiFilters += targetAbis }
         vectorDrawables { useSupportLibrary = true }
         buildConfigField("String", "XRAY_VERSION", "\"26.11.9\"")
-        buildConfigField("String", "SINGBOX_VERSION", "\"1.14.4\"")
-        buildConfigField("String", "MIHOMO_VERSION", "\"1.19.32\"")
+        buildConfigField("String", "SINGBOX_VERSION", "\"1.14.9\"")
+        buildConfigField("String", "MIHOMO_VERSION", "\"1.19.35\"")
     }
 
     signingConfigs {

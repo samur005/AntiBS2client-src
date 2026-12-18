@@ -8,6 +8,21 @@ sealed class ImportOutcome {
 }
 
 object ImportText {
+    /** Plain or URI-encoded subscription links from the Android chooser. Encrypted links are not importable. */
+    fun happSubscriptionUrl(raw: String): String? {
+        val prefix = "happ://add/"
+        if (raw.length > 8192 || !raw.startsWith(prefix, ignoreCase = true)) return null
+        val payload = raw.substring(prefix.length)
+        val url = if (payload.startsWith("http://", true) || payload.startsWith("https://", true)) payload
+            else runCatching { java.net.URLDecoder.decode(payload.replace("+", "%2B"), "UTF-8") }.getOrNull() ?: return null
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        return url.takeIf {
+            (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
+                !uri.host.isNullOrEmpty() && uri.rawUserInfo == null &&
+                (uri.port == -1 || uri.port in 1..65535)
+        }
+    }
+
     /** SAF documents may advertise application/octet-stream, so accept any MIME but bound reads before parsing. */
     fun readConfigFile(input: java.io.InputStream): String {
         val out = java.io.ByteArrayOutputStream()

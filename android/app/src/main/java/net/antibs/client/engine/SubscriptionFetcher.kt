@@ -1,7 +1,10 @@
 package net.antibs.client.engine
 
 import android.os.Build
+import net.antibs.client.data.AutoSelect
+import net.antibs.client.data.EngineKind
 import net.antibs.client.data.Hwid
+import net.antibs.client.data.ProtocolSupport
 import net.antibs.client.data.RemoteSubscription
 import net.antibs.client.data.NestedSubscriptions
 import net.antibs.client.data.SubscriptionParser
@@ -51,7 +54,9 @@ object SubscriptionFetcher {
             // keep "qwdtt": the panel answered as a qWDTT (LucX) panel, so later refreshes keep its no-HWID-first order
             kind = q.kind,
             title = q.title ?: links.title,
+            colorProfile = q.colorProfile ?: links.colorProfile,
             servers = servers,
+            exportAllowed = q.exportAllowed && links.exportAllowed,
             upload = maxOf(q.upload, links.upload), download = maxOf(q.download, links.download),
             total = maxOf(q.total, links.total), expireEpoch = maxOf(q.expireEpoch, links.expireEpoch),
         )
@@ -68,14 +73,49 @@ object SubscriptionFetcher {
         return listOf(url to JSON_UA, "$path/json$query" to UA, "$path/v2ray-json$query" to UA)
     }
 
-    private fun jsonConfigs(url: String, hwid: String?): List<kotlinx.serialization.json.JsonObject>? {
+    private data class JsonResponse(val configs: List<kotlinx.serialization.json.JsonObject>, val colorProfile: net.antibs.client.data.SubscriptionColorProfile?, val exportAllowed: Boolean)
+
+    private fun jsonConfigs(url: String, hwid: String?): JsonResponse? {
         for ((u, ua) in jsonCandidates(url)) {
             val r = try { get(u, hwid, ua) } catch (_: Exception) { continue }
             if (r.code !in 200..299) continue
             val cfgs = net.antibs.client.data.AutoSelect.parseConfigs(r.body)
-            if (net.antibs.client.data.AutoSelect.jsonAutoConfigs(cfgs).isNotEmpty()) return cfgs
+            if (net.antibs.client.data.AutoSelect.jsonAutoConfigs(cfgs).isNotEmpty()) {
+                val headers = SubscriptionParser.parseHeaders(r.headers)
+                return JsonResponse(cfgs, headers.colorProfile, net.antibs.client.data.SubscriptionExport.providerAllows(headers.hideSettings, r.body))
+            }
         }
         return null
+    }
+
+    /**
+     * Some providers return only raw members of the balancers to the generic UA.
+     * Prefer the base URL's curated Xray response only if it actually has a named balancer.
+     * Preserve the base response's subscription metadata and entries requiring other engines.
+     */
+    internal fun preferCuratedXray(
+        base: RemoteSubscription,
+        subscriptionId: String,
+        sentHwid: Boolean,
+        probe: () -> Raw,
+    ): RemoteSubscription {
+        if (base.kind != "remnawave" || base.servers.any(AutoSelect::isAnyAuto)) return base
+        if (base.servers.none { it.xray?.let { p -> p.customJson.isNullOrEmpty() &&
+                    ProtocolSupport.engineOf(p) == ProtocolSupport.ENGINE_XRAY } == true }) return base
+
+        val response = try { probe() } catch (_: java.io.IOException) { return base }
+        if (response.code !in 200..299 ||
+            Hwid.problemMessage(response.code, response.headers, sentHwid, response.body.isBlank()) != null) return base
+        val body = response.body.trim().removePrefix("\uFEFF").trimStart()
+        if (AutoSelect.jsonAutoConfigs(AutoSelect.parseConfigs(body)).isEmpty()) return base
+        val alternate = SubscriptionParser.parse(body, subscriptionId, SubscriptionParser.parseHeaders(response.headers)) ?: return base
+        val curated = alternate.servers.takeIf { it.any(AutoSelect::isJsonAuto) } ?: return base
+        val supplemental = base.servers.filter { s ->
+            s.engine == EngineKind.QWDTT || s.xray?.let { ProtocolSupport.engineOf(it) != ProtocolSupport.ENGINE_XRAY } == true
+        }
+        return base.copy(servers = (curated + supplemental).distinctBy { it.id },
+            colorProfile = alternate.colorProfile ?: base.colorProfile,
+            exportAllowed = base.exportAllowed && alternate.exportAllowed)
     }
 
     private fun readLimited(stream: java.io.InputStream, maxBytes: Int): String {
@@ -98,12 +138,13 @@ object SubscriptionFetcher {
         connectTimeoutMs: Int = 15_000,
         readTimeoutMs: Int = 20_000,
         maxBytes: Int = NestedSubscriptions.MAX_BODY_BYTES,
+        followRedirects: Boolean = true,
     ): Raw {
         val req = NestedSubscriptions.requestUrl(url)
         val conn = (URL(req).openConnection() as HttpURLConnection).apply {
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
-            instanceFollowRedirects = true
+            instanceFollowRedirects = followRedirects
             requestMethod = "GET"
             headersFor(hwid, Build.VERSION.RELEASE, Build.MODEL, ua).forEach { (k, v) -> setRequestProperty(k, v) }
         }
@@ -168,7 +209,14 @@ object SubscriptionFetcher {
                 // 1.0.34: the link list only carries a placeholder for the panel's auto-select — fetch its Xray JSON
                 // (balancer + observatory) so the app runs exactly what the panel defines.
                 val cfgs = jsonConfigs(u, if (sent) hwid else null)
-                if (cfgs != null) parsed = p0.copy(servers = net.antibs.client.data.AutoSelect.attachJson(p0.servers, cfgs))
+                if (cfgs != null) parsed = p0.copy(servers = AutoSelect.attachJson(p0.servers, cfgs.configs),
+                    colorProfile = cfgs.colorProfile ?: p0.colorProfile,
+                    exportAllowed = p0.exportAllowed && cfgs.exportAllowed)
+            } else if (p0 != null && Hwid.problemMessage(r.code, r.headers, sent, r.body.isBlank()) == null) {
+                // Use the same device headers. The generic link list remains usable on timeout or refusal.
+                parsed = preferCuratedXray(p0, subscriptionId, sent) {
+                    get(u, if (sent) hwid else null, JSON_UA, connectTimeoutMs = 3_000, readTimeoutMs = 5_000, followRedirects = false)
+                }
             }
             // One-level nested subscription URLs (Mahsa): only when there are no direct configs.
             if (parsed == null || parsed.servers.isEmpty()) {
@@ -188,7 +236,7 @@ object SubscriptionFetcher {
                         else parseChildDirect(cr.body, subscriptionId, SubscriptionParser.parseHeaders(cr.headers))
                     },
                 )
-                if (nested != null) parsed = nested
+                if (nested != null) parsed = nested.copy(exportAllowed = false)
             }
             if (parsed == null || parsed.servers.isEmpty()) {
                 Hwid.problemMessage(r.code, r.headers, sent, serversEmpty = true)?.let { return@withContext Result.failure(IllegalStateException(it)) }

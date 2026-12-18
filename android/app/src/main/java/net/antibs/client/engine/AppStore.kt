@@ -342,6 +342,8 @@ class AppStore(context: Context) {
                 lastRefresh = System.currentTimeMillis(), lastError = "", serverCount = result.servers.size,
                 announce = result.announce, supportUrl = result.supportUrl, webPageUrl = result.webPageUrl,
                 updateIntervalHours = result.updateIntervalHours, routing = result.routing, fileName = result.fileName,
+                colorProfile = result.colorProfile,
+                exportAllowed = result.exportAllowed,
             )
         }
         val others = cur.servers.filterNot { it.subscriptionId == id }

@@ -66,6 +66,76 @@ class PanelAutoSelectJsonTest {
         assertEquals(linkServers.drop(1), out.drop(1))
     }
 
+    private fun rawTechnicalList() = SubscriptionParser.parse(
+        deLink.replace("#DE", "#TECH-DE") + "\n" + ruLink, sub,
+    )!!.copy(title = "Test subscription", total = 123, announce = "Test announcement")
+
+    @Test fun curatedResponseReplacesRawMembersEvenWithoutStub() {
+        val base = rawTechnicalList()
+        assertTrue(base.servers.none(AutoSelect::isSubscriptionAuto))
+        val answer = SubscriptionFetcher.preferCuratedXray(base, sub, true) {
+            SubscriptionFetcher.Raw(200, jsonAnswer, emptyMap())
+        }
+        assertEquals(listOf("🇪🇺 🎲Автовыбор сервера", "🇩🇪 Германия", "🇷🇺→🇩🇪 Германия", "🇷🇺 Россия"),
+            answer.servers.map { it.name })
+        assertTrue(AutoSelect.isJsonAuto(answer.servers.first()))
+        assertEquals(base.copy(servers = answer.servers), answer)
+    }
+
+    @Test fun curatedResponseSuppliesPaletteWithoutReplacingAccountMetadata() {
+        val base = rawTechnicalList()
+        val alternate = SubscriptionFetcher.Raw(200, jsonAnswer,
+            mapOf("color-profile" to """{"buttonColor":"#7057DAFF"}"""))
+        val result = SubscriptionFetcher.preferCuratedXray(base, sub, true) { alternate }
+        assertEquals(0xFF7057DA.toInt(), result.colorProfile?.button)
+        assertEquals(base.title, result.title)
+        assertEquals(base.total, result.total)
+    }
+
+    @Test fun singleMemberBalancerKeepsPanelRouting() {
+        val base = rawTechnicalList()
+        val singleAuto = """{"remarks":"Автовыбор 01","outbounds":[${tagged("proxy", de)},$plumbing],
+            "routing":{"balancers":[{"tag":"auto","selector":["proxy"]}],"rules":[{"type":"field","network":"tcp,udp","balancerTag":"auto"}]}}"""
+        val result = SubscriptionFetcher.preferCuratedXray(base, sub, true) {
+            SubscriptionFetcher.Raw(200, singleAuto, emptyMap())
+        }
+        assertEquals("Автовыбор 01", result.servers.single().name)
+        assertTrue(AutoSelect.isJsonAuto(result.servers.single()))
+        assertEquals("auto", AutoSelect.balancerTagOf(result.servers.single().xray!!.customJson))
+    }
+
+    @Test fun genericOrUnavailableAlternateKeepsOriginalLinks() {
+        val base = rawTechnicalList()
+        val rejected = listOf(
+            SubscriptionFetcher.Raw(200, deLink, emptyMap()),
+            SubscriptionFetcher.Raw(200, single("Германия", de), emptyMap()),
+            SubscriptionFetcher.Raw(200, jsonAnswer, mapOf("x-hwid-max-devices-reached" to "true")),
+            SubscriptionFetcher.Raw(403, jsonAnswer, emptyMap()),
+        )
+        for (r in rejected) assertEquals(base, SubscriptionFetcher.preferCuratedXray(base, sub, true) { r })
+        assertEquals(base, SubscriptionFetcher.preferCuratedXray(base, sub, true) { throw java.net.SocketTimeoutException() })
+    }
+
+    @Test fun existingStubAndQwdttModeDoNotProbeCuratedResponse() {
+        val raw = rawTechnicalList()
+        val withStub = raw.copy(servers = linkServers)
+        val qwdtt = raw.copy(kind = "qwdtt")
+        for (base in listOf(withStub, qwdtt)) {
+            assertEquals(base, SubscriptionFetcher.preferCuratedXray(base, sub, true) { error("unexpected probe") })
+        }
+    }
+
+    @Test fun richResponseKeepsProfilesRequiringOtherEngines() {
+        val base = rawTechnicalList()
+        val extra = base.servers.first().let { it.copy(id = "sidecar", xray = it.xray!!.copy(protocol = "anytls")) }
+        val mixed = base.copy(servers = base.servers + extra)
+        val answer = SubscriptionFetcher.preferCuratedXray(mixed, sub, false) {
+            SubscriptionFetcher.Raw(200, jsonAnswer, emptyMap())
+        }
+        assertEquals(extra, answer.servers.last())
+        assertEquals(5, answer.servers.size)
+    }
+
     @Test fun noJsonBalancerKeepsStub() {
         val noAuto = "[" + single("🇩🇪 Германия", de) + "]"
         assertEquals(linkServers, AutoSelect.attachJson(linkServers, AutoSelect.parseConfigs(noAuto)))

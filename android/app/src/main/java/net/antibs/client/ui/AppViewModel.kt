@@ -362,6 +362,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeToast() { _toast.value = null }
     fun message(text: String) { _toast.value = text }
 
+    fun downloadSubscription(id: String, destination: android.net.Uri? = null) = viewModelScope.launch {
+        val snapshot = store.snapshot()
+        val sub = snapshot.subscriptions.firstOrNull { it.id == id } ?: return@launch
+        if (!net.antibs.client.data.SubscriptionExport.allowed(sub)) {
+            message("Поставщик не разрешил экспорт этой подписки")
+            return@launch
+        }
+        try {
+            val saved = withContext(Dispatchers.IO) {
+                val json = net.antibs.client.data.SubscriptionExport.build(sub, snapshot.servers)
+                    ?: return@withContext false
+                val app = getApplication<Application>()
+                if (destination == null) {
+                    net.antibs.client.engine.SubscriptionExportFile.saveToDownloads(
+                        app, net.antibs.client.data.SubscriptionExport.fileName(sub.title), json)
+                } else {
+                    val stream = app.contentResolver.openOutputStream(destination, "w")
+                        ?: throw java.io.IOException("Cannot open document")
+                    stream.bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                }
+                true
+            }
+            message(if (!saved) "В подписке нет профилей для экспорта"
+                else if (destination == null) "JSON сохранён в «Загрузки»" else "JSON сохранён")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message("Не удалось сохранить JSON")
+        }
+    }
+
     private fun push(block: (AppState) -> AppState) {
         uiTouched = true
         val next = store.update(block)
@@ -841,6 +872,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setSubscriptionAutoRouting(subId: String, on: Boolean) {
         push { st -> st.copy(subscriptions = st.subscriptions.map { if (it.id == subId) it.copy(autoRouting = on) else it }) }
         if (on) refresh(subId, silent = true)
+    }
+
+    fun setSubscriptionColors(subId: String, on: Boolean) {
+        push { st -> st.copy(subscriptions = st.subscriptions.map { if (it.id == subId) it.copy(useSubscriptionColors = on) else it }) }
     }
 
     /** 2.0.35: ⋮ «Автоудаление недоступных» — per subscription auto-hide after ping, default on. */

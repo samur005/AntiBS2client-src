@@ -184,6 +184,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -430,6 +432,22 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
     val refreshing by vm.refreshing.collectAsState()
     val captcha by VpnState.captcha.collectAsState()
     val ctx = LocalContext.current
+    var pendingExportId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val id = pendingExportId
+        pendingExportId = null
+        if (uri != null && id != null) vm.downloadSubscription(id, uri)
+    }
+    fun downloadSubscription(sub: Subscription) {
+        if (!net.antibs.client.data.SubscriptionExport.allowed(sub) ||
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            vm.downloadSubscription(sub.id)
+        } else {
+            pendingExportId = sub.id
+            runCatching { exportPicker.launch(net.antibs.client.data.SubscriptionExport.fileName(sub.title)) }
+                .onFailure { pendingExportId = null; vm.message("Не удалось открыть сохранение файла") }
+        }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) AntiBSVpnService.connect(ctx)
     }
@@ -518,7 +536,12 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
     val sSubNew by sp.subNewestFirst.collectAsState()
     val opts = sOpts[sStyle] ?: ServerStyleLogic.defaultOptions(sStyle)
     val effLayout = ServerStyleLogic.effectiveLayout(sStyle, opts)
-    val bg = ssBackground(sStyle)
+    val profileColors = st.subscriptions.firstOrNull { it.id == server?.subscriptionId }?.enabledColorProfile
+    val baseColor = MaterialTheme.colorScheme.background
+    val profileBackground = profileColors?.background.orEmpty().map {
+        lerp(baseColor, Color(it).compositeOver(baseColor), 0.30f)
+    }.takeIf { it.isNotEmpty() }?.let { Brush.verticalGradient(if (it.size == 1) it + it else it) }
+    val bg = profileBackground ?: ssBackground(sStyle)
     val isTv = LocalIsTv.current
     // 2.0.32: «Главная» = banner + power + URL test + the subscriptions/servers list (map/globe and the «Серверы» tab removed)
     val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -648,6 +671,11 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                     scanningUnreachable = sub.id in unreachableScan,
                                     onAutoDeleteUnreachable = { on -> vm.setSubscriptionAutoDelete(sub.id, on) },
                                     extraMenu = { close ->
+                                        if (sub.colorProfile != null) DropdownMenuItem(
+                                            text = { Text("Цвета подписки") },
+                                            trailingIcon = { Checkbox(checked = sub.useSubscriptionColors, onCheckedChange = null) },
+                                            onClick = { close(); vm.setSubscriptionColors(sub.id, !sub.useSubscriptionColors) },
+                                        )
                                         GroupingMenuItems(vm, st.adv.serverGrouping, sub.id, close)
                                         androidx.compose.material3.DropdownMenuItem(text = { Text("Передать на устройство") }, leadingIcon = { MenuIcon(Icons.Filled.SendToMobile) }, onClick = { close(); onLanSend(sub.id) })
                                         // 2.0.11: TV has no long-press drag → move up / down in the ⋮ menu
@@ -660,6 +688,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                                 onClick = { close(); vm.moveSubscription(sub.id, order[i + 1], sp.subNewestFirst.value) })
                                         }
                                     },
+                                    onDownload = { downloadSubscription(sub) },
                                     onCopy = {
                                         copyText(ctx, sub.url)
                                         vm.message("Ссылка скопирована")
@@ -811,6 +840,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     onClick = ::toggle,
                     haptics = st.adv.haptics,
                     prefs = st.adv.powerButton,
+                    subscriptionColor = profileColors?.button?.let { Color(it).compositeOver(baseColor) },
                 )
                 val engineDetail by net.antibs.client.engine.VpnState.detail.collectAsState()
                 if (vpn.state != ConnState.ERROR && vpn.state != ConnState.DISCONNECTED) engineDetail?.let { d ->
@@ -879,6 +909,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     subMenu = curSub,
                     onSubRefresh = { vm.refresh(it.id) }, onSubPing = { vm.pingSubscription(it.id) },
                     onSubCopy = { copyText(ctx, it.url); vm.message("Ссылка скопирована") },
+                    onSubDownload = { downloadSubscription(it) },
                     onSubDeleteUnreachable = { vm.askDeleteUnreachable(it.id) }, onSubRestoreHidden = { vm.restoreHiddenHosts(it.id) },
                     onSubAutoDelete = { sub, on -> vm.setSubscriptionAutoDelete(sub.id, on) },
                     subExtraMenu = { sb, close -> GroupingMenuItems(vm, st.adv.serverGrouping, sb.id, close) },
@@ -990,8 +1021,10 @@ internal enum class MainTab(val title: String, val key: String) {
 @Composable
 internal fun MainBottomBar(tab: MainTab, onSelect: (MainTab) -> Unit) {
     // 2.0.33: icons only (tab name = contentDescription / onClickLabel). Height stays ~62dp as in 2.0.30; selected tab sits on the accent pill.
-    val pill = if (LocalAppStyle.current == ServerStyle.CLASSIC) AntiBSColors.BlueDeep else MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val scheme = MaterialTheme.colorScheme
+    val presetFill = if (LocalAppStyle.current == ServerStyle.CLASSIC) AntiBSColors.BlueDeep else scheme.primary.copy(alpha = 0.85f)
+    val pill = filledAccentColors(LocalSystemAccent.current, scheme, presetFill)
+    val muted = scheme.onSurfaceVariant
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
@@ -1024,7 +1057,7 @@ internal fun MainBottomBar(tab: MainTab, onSelect: (MainTab) -> Unit) {
                         Modifier
                             .size(width = 60.dp, height = 32.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (sel) pill else Color.Transparent),
+                            .background(if (sel) pill.fill else Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -1035,7 +1068,7 @@ internal fun MainBottomBar(tab: MainTab, onSelect: (MainTab) -> Unit) {
                                 MainTab.Net -> Icons.Filled.CellTower
                             },
                             contentDescription = t.label,
-                            tint = if (sel) Color.White else muted,
+                            tint = if (sel) pill.content else muted,
                             modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale },
                         )
                     }
@@ -1598,6 +1631,7 @@ internal fun SubCard(
     onPing: () -> Unit,
     onDelete: () -> Unit,
     onCopy: () -> Unit,
+    onDownload: (() -> Unit)? = null,
     onRestoreHidden: () -> Unit = {},
     onDeleteUnreachable: () -> Unit = {},
     scanningUnreachable: Boolean = false,
@@ -1613,7 +1647,10 @@ internal fun SubCard(
     val shape = if (canvas) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(14.dp)
     Surface(
         shape = shape,
-        color = if (canvas) Color.Transparent else MaterialTheme.colorScheme.surface,
+        color = sub.enabledColorProfile?.card?.let {
+            val surface = MaterialTheme.colorScheme.surface
+            lerp(surface, Color(it).compositeOver(surface), 0.30f)
+        } ?: if (canvas) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         // The L-line lives on the group canvas; a standalone card keeps the faint outline only for «Классическая рамка».
         modifier = Modifier.fillMaxWidth()
@@ -1651,6 +1688,8 @@ internal fun SubCard(
                             DropdownMenuItem(text = { Text("Обновить") }, leadingIcon = { MenuIcon(Icons.Filled.Refresh) }, onClick = { menu = false; onRefresh() })
                             DropdownMenuItem(text = { Text("Копировать ссылку") }, leadingIcon = { MenuIcon(Icons.Filled.Link) }, onClick = { menu = false; onCopy() })
                         }
+                        if (onDownload != null) DropdownMenuItem(text = { Text("Скачать подписку") },
+                            leadingIcon = { MenuIcon(Icons.Filled.Download) }, onClick = { menu = false; onDownload() })
                         DropdownMenuItem(text = { Text("Проверить пинг") }, leadingIcon = { MenuIcon(Icons.Filled.NetworkCheck) }, onClick = { menu = false; onPing() })
                         extraMenu?.invoke { menu = false }
                         DropdownMenuItem(
@@ -1766,11 +1805,13 @@ internal val PROTOCOL_BADGE_H = 14.dp
 
 @Composable
 internal fun ProtocolBadge(label: String, selected: Boolean, modifier: Modifier = Modifier) {
+    val colors = filledAccentColors(LocalSystemAccent.current && selected, MaterialTheme.colorScheme,
+        if (selected) AntiBSColors.Blue else AntiBSColors.ChipOff)
     Box(
         modifier
             .height(PROTOCOL_BADGE_H)
             .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) AntiBSColors.Blue else AntiBSColors.ChipOff)
+            .background(colors.fill)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1781,7 +1822,7 @@ internal fun ProtocolBadge(label: String, selected: Boolean, modifier: Modifier 
             style = LocalTextStyle.current.copy(lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
                 androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = colors.content,
             maxLines = 1,
             softWrap = false,
         )
@@ -1889,14 +1930,12 @@ internal fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
  * Session timer on the right.
  */
 @Composable
-internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false, onClick: () -> Unit, haptics: Boolean = true, prefs: net.antibs.client.data.PowerButtonStyle = net.antibs.client.data.PowerButtonStyle()) {
+internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false, onClick: () -> Unit, haptics: Boolean = true, prefs: net.antibs.client.data.PowerButtonStyle = net.antibs.client.data.PowerButtonStyle(), preview: Boolean = false, subscriptionColor: Color? = null) {
     val style = LocalAppStyle.current
     val c = ssColors(style)
     val shape = RoundedCornerShape(16.dp)
-    val on = UiLogic.powerSelectedOn(state)
     val busy = UiLogic.powerBusy(state)
     val connected = state == ConnState.CONNECTED
-    val isTv = LocalIsTv.current
     val view = androidx.compose.ui.platform.LocalView.current
     val muted = c.muted
     val onCard = c.onCard
@@ -1907,25 +1946,42 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
         }
     }
     val timer = UiLogic.powerTimerText(state, since, now)
-    val green = Color(0xFF2E8B57) // medium-dark green
-    val red = Color(0xFFB4232F)
-    val yellow = Color(0xFFF9A825) // amber/yellow for connecting
     val grayOff = if (c.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val showError = problem || state == ConnState.ERROR
     val connecting = state == ConnState.CONNECTING
-    val btnColor = when {
-        showError -> red
-        connecting -> yellow
-        connected -> green
-        else -> grayOff
-    }
+    val motionOk = PowerButtonLogic.motionOk(LocalContext.current)
+    val animate = PowerButtonLogic.shouldAnimate(prefs, motionOk)
+    val themedOff = subscriptionColor?.takeIf { state == ConnState.DISCONNECTED && !showError }
+    val targetColor = themedOff ?: PowerButtonLogic.buttonFill(
+        connected, connecting, showError, prefs, AntiBSColors.Blue, grayOff,
+    )
+    val animatedColor by animateColorAsState(
+        targetColor, animationSpec = if (animate) tween(250) else snap(), label = "power-color",
+    )
+    val btnColor = if (animate) animatedColor else targetColor
+    val effect = PowerButtonLogic.effectOf(prefs)
+    val live = PowerButtonLogic.shouldLive(connected, showError, prefs, motionOk, visible = view.isShown)
+    val phase = if (live) {
+        val shimmer = effect == net.antibs.client.data.PowerButtonStyle.EFFECT_SHIMMER
+        rememberInfiniteTransition(label = "power-effect").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = if (shimmer) tween(2400, easing = LinearEasing)
+                    else tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = if (shimmer) RepeatMode.Restart else RepeatMode.Reverse,
+            ),
+            label = "power-phase",
+        )
+    } else null
     val btnText = when {
         showError -> "Ошибка"
         connecting -> "Подключение…"
         connected -> "Отключить"
         else -> "Подключить"
     }
-    val btnTextColor = if (connected || showError || connecting) Color.White else onCard
+    val btnTextColor = if (themedOff != null) Accent.onColor(btnColor)
+        else PowerButtonLogic.buttonText(connected, connecting, showError, prefs, btnColor, onCard)
 
     fun fire() {
         if (busy) return
@@ -1943,8 +1999,30 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
                 .height(48.dp)
                 .clip(shape)
                 .background(btnColor)
-                .clickable(enabled = !busy) { fire() }
-                .semantics { contentDescription = btnText; role = Role.Button },
+                .drawWithContent {
+                    val progress = phase?.value
+                    if (progress != null) {
+                        when (effect) {
+                            net.antibs.client.data.PowerButtonStyle.EFFECT_SHIMMER -> {
+                                val center = size.width * (-0.3f + 1.6f * progress)
+                                val spread = size.width * 0.26f
+                                drawRect(Brush.linearGradient(
+                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.24f), Color.Transparent),
+                                    start = Offset(center - spread, 0f),
+                                    end = Offset(center + spread, size.height),
+                                ))
+                            }
+                            net.antibs.client.data.PowerButtonStyle.EFFECT_GLOW -> drawRect(Brush.radialGradient(
+                                listOf(Color.White.copy(alpha = 0.17f + 0.19f * progress), Color.Transparent),
+                                radius = (size.width * 0.55f).coerceAtLeast(1f),
+                            ))
+                            else -> drawRect(Color.White.copy(alpha = 0.03f + 0.12f * progress))
+                        }
+                    }
+                    drawContent()
+                }
+                .then(if (preview) Modifier else Modifier.clickable(enabled = !busy) { fire() })
+                .semantics { contentDescription = btnText; if (!preview) role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2356,8 +2434,14 @@ internal fun NavRow(title: String, value: String? = null, dropdown: Boolean = fa
 @Composable
 internal fun settingsSwitchColors(): SwitchColors {
     val c = ssColors(LocalAppStyle.current)
-    return SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = Color.White,
-        disabledCheckedTrackColor = c.accent.copy(alpha = 0.6f), disabledCheckedThumbColor = Color.White)
+    val scheme = MaterialTheme.colorScheme
+    val system = LocalSystemAccent.current
+    val checked = filledAccentColors(system, scheme, c.accent)
+    val disabled = filledAccentColors(system, scheme, c.accent.copy(alpha = 0.6f), muted = true)
+    return SwitchDefaults.colors(
+        checkedTrackColor = checked.fill, checkedThumbColor = checked.content,
+        disabledCheckedTrackColor = disabled.fill, disabledCheckedThumbColor = disabled.content,
+    )
 }
 
 @Composable

@@ -7,7 +7,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import net.antibs.client.data.AppLocale
+import net.antibs.client.data.ImportText
 import net.antibs.client.engine.AppStore
 import net.antibs.client.ui.AppRoot
 import net.antibs.client.ui.AppViewModel
@@ -41,6 +45,20 @@ class MainActivity : ComponentActivity() {
             // 1.0.41: shared / opened .ovpn, olcrtc:// and openconnect:// → import
             val shared by incoming.collectAsState()
             LaunchedEffect(shared) { shared?.let { vm.importRaw(it); incoming.value = null } }
+            val pendingHapp by incomingHapp.collectAsState()
+            pendingHapp?.let { url ->
+                AlertDialog(
+                    onDismissRequest = { incomingHapp.value = null },
+                    title = { Text("Добавить подписку?") },
+                    text = { Text(java.net.URI(url).host) },
+                    confirmButton = {
+                        TextButton(onClick = { incomingHapp.value = null; vm.importRaw(url) }) { Text("Добавить") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { incomingHapp.value = null }) { Text("Отмена") }
+                    },
+                )
+            }
             val snackbar = remember { SnackbarHostState() }
             val toast by vm.toast.collectAsState()
             LaunchedEffect(toast) { toast?.let { snackbar.showSnackbar(it); vm.consumeToast() } }
@@ -76,6 +94,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(i: android.content.Intent?) {
         i ?: return
+        if (i.action == android.content.Intent.ACTION_VIEW && i.data?.scheme.equals("happ", true)) {
+            incomingHapp.value = ImportText.happSubscriptionUrl(i.dataString.orEmpty())
+            return
+        }
         // 1.0.43: return from the shop's payment page
         if (i.action == android.content.Intent.ACTION_VIEW) {
             net.antibs.client.shop.Panel.parseReturn(i.data?.toString().orEmpty())?.let { paymentReturn.value = it; return }
@@ -98,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         val incoming = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        private val incomingHapp = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
         /** Order id from antibs2client://payment-return (consumed by «Магазин»). */
         val paymentReturn = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     }

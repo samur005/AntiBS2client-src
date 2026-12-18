@@ -49,6 +49,7 @@ fun ServersHeader(
     subMenu: Subscription?,
     onSubRefresh: (Subscription) -> Unit, onSubPing: (Subscription) -> Unit, onSubCopy: (Subscription) -> Unit,
     onSubDeleteUnreachable: (Subscription) -> Unit, onSubRestoreHidden: (Subscription) -> Unit, onSubDelete: (Subscription) -> Unit,
+    onSubDownload: ((Subscription) -> Unit)? = null,
     onSubAutoDelete: (Subscription, Boolean) -> Unit = { _, _ -> },
     subExtraMenu: (@Composable (Subscription, () -> Unit) -> Unit)? = null,
     viewOpenInitially: Boolean = false,
@@ -153,6 +154,7 @@ fun ServersHeader(
                 Item(Icons.Filled.Refresh, "Обновить") { moreOpen = false; onSubRefresh(sub) }
                 Item(Icons.Filled.NetworkCheck, "Проверить пинг") { moreOpen = false; onSubPing(sub) }
                 Item(Icons.Filled.ContentCopy, "Скопировать ссылку", enabled = sub.url.isNotBlank()) { moreOpen = false; onSubCopy(sub) }
+                if (onSubDownload != null) Item(Icons.Filled.Download, "Скачать подписку") { moreOpen = false; onSubDownload(sub) }
                 DropdownMenuItem(
                     text = { Text("Автоудаление недоступных", style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { Icon(Icons.Filled.TimerOff, contentDescription = null, modifier = Modifier.size(18.dp)) },
