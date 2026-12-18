@@ -69,6 +69,11 @@ class AntiBSVpnService : VpnService() {
     private fun bumpSession(): Int = synchronized(sessionGate) { ++session }
     private fun isCurrent(gen: Int): Boolean = synchronized(sessionGate) { gen == session }
 
+    override fun onCreate() {
+        super.onCreate()
+        net.antibs.client.engine.ClientPresence.get(this)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CONNECT -> {

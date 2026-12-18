@@ -177,6 +177,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         NavRow("HWID устройства", if (st.customHwid.isNotBlank()) "Свой · ${st.customHwid.take(8)}…" else "По умолчанию · ${vm.deviceHwid.take(8)}…") { open("Hwid") }
                     }
                     SettingsCard("Конфиденциальность") {
+                        ClientPresenceSettings()
                         SwitchRow("Скрывать IP серверов", a.hideServerIp, subtitle = "Адреса и хосты заменяются на «•••» в логах и при копировании") { v -> vm.setAdv { it.copy(hideServerIp = v) } }
                         SwitchRow("Логирование", a.logging, subtitle = "Журнал Xray и приложения на устройстве") { v -> vm.setAdvTunnel { it.copy(logging = v) } }
                         if (a.logging) NavRow("Уровень логов Xray", levelLabel(a.logLevel), dropdown = true) { dialog = "level" }
