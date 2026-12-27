@@ -39,9 +39,8 @@ class HolidayStyleTest {
 
     @Test fun themedStopsMatchTheBrief() {
         val ny = HolidayStyle.palette("ny").colors
-        assertTrue(ny.contains(0xFFC41E3A))
-        assertTrue(ny.contains(0xFF0B7A32))
-        assertTrue(ny.contains(0xFFE0B12A))
+        assertEquals(listOf(0xFF210D17, 0xFF561329, 0xFF310E1D), ny)
+        assertEquals(0xFFFFF5E7, HolidayStyle.palette("ny").text)
         val victory = HolidayStyle.palette("victory").colors
         assertTrue(victory.contains(0xFFE65100) || victory.contains(0xFFFF8F00))
         assertTrue(victory.contains(0xFF1A1A1A))

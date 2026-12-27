@@ -463,19 +463,41 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                 .onFailure { pendingExportId = null; vm.message("Не удалось открыть сохранение файла") }
         }
     }
+    var permissionPending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var connectAfterDisconnect by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        permissionPending = false
         if (res.resultCode == Activity.RESULT_OK) AntiBSVpnService.connect(ctx)
     }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun requestConnection() {
+        if (permissionPending) return
+        // Every manual start uses Android's standard VPN consent path.
+        runCatching {
+            val prep = VpnService.prepare(ctx)
+            if (prep != null) {
+                permissionPending = true
+                launcher.launch(prep)
+            } else AntiBSVpnService.connect(ctx)
+        }.onFailure {
+            permissionPending = false
+            vm.message("Система не показала запрос VPN: ${it.message ?: it.javaClass.simpleName}")
+        }
+    }
     fun toggle() {
+        connectAfterDisconnect = false
         if (st.adv.haptics) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        if (vpn.state == ConnState.CONNECTED || vpn.state == ConnState.CONNECTING) {
+        val current = VpnState.status.value.state
+        if (current == ConnState.CONNECTED || current == ConnState.CONNECTING) {
             AntiBSVpnService.disconnect(ctx); return
         }
-        val prep = VpnService.prepare(ctx)
-        // 2.0.11: some TV boxes ship without the system VPN-consent activity → report instead of crashing
-        if (prep != null) runCatching { launcher.launch(prep) }.onFailure { vm.message("Система не показала запрос VPN: ${it.message ?: it.javaClass.simpleName}") }
-        else AntiBSVpnService.connect(ctx)
+        requestConnection()
+    }
+    LaunchedEffect(vpn.state, connectAfterDisconnect) {
+        if (connectAfterDisconnect && vpn.state != ConnState.DISCONNECTING) {
+            connectAfterDisconnect = false
+            if (vpn.state == ConnState.DISCONNECTED || vpn.state == ConnState.ERROR) requestConnection()
+        }
     }
     // 1.0.40: «Вибрация» when the tunnel comes up
     var wasConnected by remember { mutableStateOf(vpn.state == ConnState.CONNECTED) }
@@ -487,8 +509,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
     // 1.0.40: «Подключаться при запуске» — once per app process
     LaunchedEffect(Unit) {
         if (st.adv.autoConnectOnLaunch && st.selectedServerId != null && vpn.state == ConnState.DISCONNECTED && UiLogic.claimLaunchAutoConnect()) {
-            val prep = VpnService.prepare(ctx)
-            if (prep != null) launcher.launch(prep) else AntiBSVpnService.connect(ctx)
+            requestConnection()
         }
     }
     var tick by remember { mutableIntStateOf(0) }
@@ -562,6 +583,23 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
     val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
     val homeScope = androidx.compose.runtime.rememberCoroutineScope()
     val toTop: () -> Unit = { homeScope.launch { runCatching { homeList.animateScrollToItem(0) } } }
+    var lastConnectTap by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val onServerTap: (String) -> Unit = tap@{ id ->
+        val changed = vm.prepareServerTap(id) ?: return@tap
+        when (ServerTapLogic.action(VpnState.status.value.state, changed)) {
+            ServerTapLogic.Action.CONNECT -> {
+                connectAfterDisconnect = false
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (!ServerTapLogic.isDuplicateRequest(lastConnectTap, id, now)) {
+                    lastConnectTap = id to now
+                    requestConnection()
+                }
+            }
+            ServerTapLogic.Action.WAIT_FOR_DISCONNECT -> connectAfterDisconnect = true
+            ServerTapLogic.Action.KEEP_CURRENT -> Unit
+        }
+        toTop()
+    }
     val vDrag = remember { VReorderState() }
     val dragHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(Modifier.fillMaxSize()) {
@@ -626,8 +664,8 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         Text("Нет серверов", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                     }
                     items(list, key = { "flat-" + it.id }) { s ->
-                        if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
-                        else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
+                        if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = onServerTap, onLanSend = { onLanSendServer(s.id) })
+                        else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = onServerTap, onLanSend = { onLanSendServer(s.id) })
                     }
                     return@run
                 }
@@ -635,7 +673,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                 if (sStyle != ServerStyle.CLASSIC && effLayout == SubLayout.RIBBON) {
                     styledServers(sStyle, effLayout, opts.bestCard, sRibbon[sStyle] ?: ServerStyleLogic.RIBBON_FIRST, { sp.setRibbon(sStyle, it) },
                         sFilter[sStyle] ?: ServerFilter.ALL, { sp.setFilter(sStyle, it) }, sFav, sSort, sSubNew,
-                        st, ui, pings, pinging, vm, ctx, nowSec, onSelected = { toTop() },
+                        st, ui, pings, pinging, vm, ctx, nowSec, onSelected = onServerTap,
                         onLanSendServer = onLanSendServer, homeTab = activeTab, homeCountry = activeCountry)
                     return@run
                 }
@@ -646,7 +684,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     Box(Modifier.padding(vertical = 4.dp)) {
                         BestServerCard(sStyle, "Лучший сервер", best?.let { UiLogic.displayName(it.name) } ?: "", best?.let { UiLogic.protocolGroup(it) } ?: "",
                             ms, ms?.let { "$it мс" } ?: "", "Подключить", "Проверьте пинг, чтобы найти лучший сервер",
-                            onAction = { best?.let { vm.select(it.id); toTop() } }, onRetest = { vm.pingAll() })
+                            onAction = { best?.let { onServerTap(it.id) } }, onRetest = { vm.pingAll() })
                     }
                 }
                 val sFilt = sFilter[sStyle] ?: ServerFilter.ALL
@@ -741,15 +779,15 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                                 }
                                 if (open) list.forEach { s ->
                                     ServerCanvasDivider()
-                                    if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
-                                    else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
+                                    if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = onServerTap, onLanSend = { onLanSendServer(s.id) })
+                                    else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = onServerTap, onLanSend = { onLanSendServer(s.id) })
                                 }
                             }
                         } else
                         g.servers.forEachIndexed { i, s ->
                             if (i > 0) ServerCanvasDivider()
-                            if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
-                            else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = { toTop() }, onLanSend = { onLanSendServer(s.id) })
+                            if (sStyle == ServerStyle.CLASSIC) HostServerRow(s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, onSelected = onServerTap, onLanSend = { onLanSendServer(s.id) })
+                            else StyledHostRow(sStyle, s, st, pings, s.id in pinging, ui.compactServers, vm, ctx, sFav, onSelected = onServerTap, onLanSend = { onLanSendServer(s.id) })
                         }
                         }
                         }
@@ -2528,7 +2566,7 @@ internal fun HostServerRow(
     compact: Boolean,
     vm: AppViewModel,
     ctx: Context,
-    onSelected: (() -> Unit)? = null,
+    onSelected: ((String) -> Unit)? = null,
     onLanSend: (() -> Unit)? = null,
 ) {
     val ping = pings[s.id]
@@ -2565,7 +2603,7 @@ internal fun HostServerRow(
         pingBusy = pingBusy,
         selected = s.id == st.selectedServerId,
         compact = compact,
-        onClick = { vm.select(s.id); onSelected?.invoke() },
+        onClick = { if (onSelected != null) onSelected(s.id) else vm.select(s.id) },
         onPing = { vm.pingOne(s) },
         onCopy = { copyText(ctx, s.name); vm.message("Имя скопировано") },
         onEdit = if (s.xray != null && !isAuto) ({ editing = true }) else null,

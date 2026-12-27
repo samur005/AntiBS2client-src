@@ -22,8 +22,8 @@ object HolidayStyle {
     }
 
     fun palette(id: String): HolidayPalette = when (id) {
-        // New Year: classic red / green / gold
-        "ny" -> pal("ny", 0xFFC41E3A, 0xFF0B7A32, 0xFFE0B12A, 0xFFC41E3A, text = 0xFFFFF8E1)
+        // New Year: deep burgundy; amber garland and a soft golden sheen are drawn separately.
+        "ny" -> pal("ny", 0xFF210D17, 0xFF561329, 0xFF310E1D, text = 0xFFFFF5E7)
         // Christmas (7 Jan): warm gold, ivory, deep red
         "xmas" -> pal("xmas", 0xFF8B1E1E, 0xFFD4AF37, 0xFFFFF4D6, 0xFFD4AF37, 0xFF8B1E1E, text = 0xFFFFF8E1)
         // 23 February: olive, crimson, brass

@@ -1,5 +1,7 @@
 package net.antibs.client.ui
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +43,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.LaunchedEffect
@@ -57,14 +65,6 @@ internal fun settingsItemId(title: String): String =
         .replace('ё', 'е')
         .replace(Regex("[^\\p{L}\\p{N}]+"), "-")
         .trim('-')
-
-internal fun settingsSearchNorm(s: String): String =
-    s.lowercase()
-        .replace('ё', 'е')
-        .replace('‑', '-')
-        .replace('-', ' ')
-        .replace(Regex("\\s+"), " ")
-        .trim()
 
 /**
  * One searchable settings control.
@@ -276,11 +276,26 @@ internal fun SettingsSearchPanel(
     val focus = remember { FocusRequester() }
     val kb = LocalSoftwareKeyboardController.current
     val c = ssColors(LocalAppStyle.current)
+    val context = LocalContext.current.applicationContext
+    val prefs = remember(context) { context.getSharedPreferences("settings_search", Context.MODE_PRIVATE) }
+    var history by remember(prefs) { mutableStateOf(SettingsSearchHistory.decode(prefs.getString("recent_queries", null))) }
+    fun saveHistory(updated: List<String>) {
+        if (history == updated) return
+        history = updated
+        prefs.edit().putString("recent_queries", SettingsSearchHistory.encode(updated)).apply()
+    }
+    fun recordSearch(value: String) = saveHistory(SettingsSearchHistory.record(history, value))
+    fun closeSearch() {
+        recordSearch(query)
+        kb?.hide()
+        onClose()
+    }
+    BackHandler { closeSearch() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val results = remember(query) { SettingsSearchCatalog.filter(query) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = "Закрыть поиск" }) {
+            IconButton(onClick = { closeSearch() }, modifier = Modifier.semantics { contentDescription = "Закрыть поиск" }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground)
             }
             OutlinedTextField(
@@ -290,21 +305,55 @@ internal fun SettingsSearchPanel(
                 singleLine = true,
                 placeholder = { Text("Поиск по настройкам") },
                 trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) {
+                    if (query.isNotEmpty()) IconButton(onClick = { recordSearch(query); onQueryChange("") }) {
                         Icon(Icons.Filled.Close, contentDescription = "Очистить")
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
+                keyboardActions = KeyboardActions(onSearch = { recordSearch(query); kb?.hide() }),
             )
             Spacer(Modifier.width(8.dp))
         }
         when {
-            query.isBlank() -> Text(
-                "Введите название настройки — например «DNS», «тема», «пинг»",
-                color = c.muted, fontSize = 14.sp,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            )
+            query.isBlank() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (history.isNotEmpty()) {
+                    item {
+                        Text(
+                            "История поиска",
+                            color = c.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        )
+                    }
+                    items(history, key = { settingsSearchNorm(it) }) { recent ->
+                        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.weight(1f)
+                                    .clickable {
+                                        recordSearch(recent)
+                                        onQueryChange(recent)
+                                        kb?.hide()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.History, contentDescription = null, tint = c.muted, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(14.dp))
+                                Text(recent, color = c.onCard, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { saveHistory(SettingsSearchHistory.remove(history, recent)) }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Удалить запрос «$recent»", tint = c.muted)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "Введите название настройки — например «DNS», «тема», «пинг»",
+                        color = c.muted, fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    )
+                }
+            }
             results.isEmpty() -> Text(
                 "Ничего не найдено",
                 color = c.muted, fontSize = 14.sp,
@@ -316,6 +365,7 @@ internal fun SettingsSearchPanel(
                         Modifier
                             .fillMaxWidth()
                             .clickable {
+                                recordSearch(query)
                                 kb?.hide()
                                 onSelect(e)
                             }

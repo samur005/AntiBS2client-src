@@ -245,10 +245,10 @@ internal fun SeasonalPage(vm: AppViewModel, st: net.antibs.client.engine.AppStat
     SettingsScaffold("Сезонные украшения", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             // preview
-            Box(Modifier.fillMaxWidth().padding(12.dp).height(120.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF16222E))) {
+            Box(Modifier.fillMaxWidth().padding(12.dp).height(if (NewYearSeason.active(date, a.seasonalDecor) && f.showLabel) 164.dp else 120.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF16222E))) {
                 val (previewSnow, previewLights) = seasonalNow(a, date)
                 if (NewYearSeason.active(date, a.seasonalDecor)) {
-                    NewYearPreview(Modifier.align(Alignment.Center))
+                    NewYearPreview(Modifier.align(Alignment.Center), fx = f)
                 }
                 SeasonalOverlay(f, previewSnow, previewLights, 6.dp)
                 val h = if (a.seasonalDecor == "off") null else if (a.seasonalDecor == "auto") HolidayCalendar.current(date, a.customHolidays) else HolidayCalendar.byId(a.seasonalDecor, a.customHolidays)

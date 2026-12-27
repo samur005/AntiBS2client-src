@@ -1,6 +1,5 @@
 package net.antibs.client.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,11 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -65,7 +62,13 @@ internal fun WinterBrandIcon(enabled: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.size(30.dp)) {
         Image(painterResource(net.antibs.client.R.drawable.brand_icon), null,
             Modifier.matchParentSize().clip(RoundedCornerShape(8.dp)))
-        if (enabled) Canvas(Modifier.matchParentSize()) { drawSantaHat() }
+        // Match the launcher's 72dp visible centre of its 108dp adaptive layer.
+        // Using the same vector prevents the two Santa hats from drifting apart.
+        if (enabled) Image(
+            painterResource(net.antibs.client.R.drawable.ic_season_ny),
+            null,
+            Modifier.align(Alignment.Center).requiredSize(45.dp),
+        )
     }
 }
 
@@ -105,34 +108,8 @@ internal fun WinterBrandTitle(enabled: Boolean, style: TextStyle) {
     )
 }
 
-/** Red stocking cap with folded tip, white trim and pompom; the BS mark stays visible. */
-private fun DrawScope.drawSantaHat() {
-    val w = size.width
-    val h = size.height
-    val hat = Path().apply {
-        moveTo(w * 0.13f, h * 0.28f)
-        cubicTo(w * 0.28f, -h * 0.06f, w * 0.60f, -h * 0.14f, w * 0.76f, h * 0.03f)
-        cubicTo(w * 0.86f, h * 0.10f, w * 0.86f, h * 0.19f, w * 0.93f, h * 0.33f)
-        lineTo(w * 0.78f, h * 0.30f)
-        cubicTo(w * 0.72f, h * 0.15f, w * 0.70f, h * 0.17f, w * 0.71f, h * 0.37f)
-        close()
-    }
-    drawPath(hat, Brush.linearGradient(listOf(Color(0xFFFF5252), Color(0xFF9B1725)), Offset(w * .25f, 0f), Offset(w * .82f, h * .4f)))
-    val brim = Path().apply {
-        moveTo(w * .10f, h * .23f)
-        quadraticTo(w * .42f, h * .20f, w * .74f, h * .30f)
-        quadraticTo(w * .81f, h * .36f, w * .72f, h * .43f)
-        quadraticTo(w * .38f, h * .31f, w * .13f, h * .36f)
-        quadraticTo(w * .03f, h * .30f, w * .10f, h * .23f)
-        close()
-    }
-    drawPath(brim, Brush.verticalGradient(listOf(Color.White, Color(0xFFDAE4EC)), startY = h * .2f, endY = h * .43f))
-    drawCircle(Color(0xFFD8E1EA), w * .10f, Offset(w * .92f, h * .34f))
-    drawCircle(Color.White, w * .08f, Offset(w * .90f, h * .32f))
-}
-
 @Composable
-internal fun NewYearPreview(modifier: Modifier = Modifier) {
+internal fun NewYearPreview(modifier: Modifier = Modifier, fx: net.antibs.client.data.SeasonalFx = net.antibs.client.data.SeasonalFx()) {
     Column(modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             WinterBrandIcon(true)
@@ -144,5 +121,9 @@ internal fun NewYearPreview(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center) {
             Text("⏻  Подключить", color = Color.White, fontSize = 13.sp)
         }
+        if (fx.showLabel) SeasonalHolidayStrip(
+            net.antibs.client.data.Holiday("ny", "Новый год", "🎄"),
+            fx = fx, modifier = Modifier.width(220.dp),
+        )
     }
 }

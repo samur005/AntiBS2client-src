@@ -189,7 +189,7 @@ internal fun LazyListScope.styledServers(
     filter: ServerFilter, onFilter: (ServerFilter) -> Unit, favorites: Set<String>,
     sortMode: String, subNewestFirst: Boolean,
     st: AppState, ui: net.antibs.client.engine.UiSettings, pings: Map<String, Long>, pinging: Set<String>, vm: AppViewModel, ctx: Context,
-    nowSec: Long, onSelected: () -> Unit, onLanSendServer: (String) -> Unit = {},
+    nowSec: Long, onSelected: (String) -> Unit, onLanSendServer: (String) -> Unit = {},
     homeTab: String = "", homeCountry: String = "",
 ) {
     val all = UiLogic.hostGroups(st.subscriptions, st.servers, emptySet()).filter { it.subscription != null && (it.servers.isNotEmpty() || !UiLogic.isManualSub(it.subscription.id)) }
@@ -222,7 +222,7 @@ internal fun LazyListScope.styledServers(
                 val ms = best?.let { ServerStyleLogic.pingMs(ping(it.id)) }
                 BestServerCard(style, "Лучший сервер", best?.let { UiLogic.displayName(it.name) } ?: "", best?.let { UiLogic.protocolGroup(it) } ?: "",
                     ms, ms?.let { "$it мс" } ?: "", "Подключить", "Проверьте пинг, чтобы найти лучший сервер",
-                    onAction = { best?.let { vm.select(it.id); onSelected() } }, onRetest = { vm.pingHosts(shown) })
+                    onAction = { best?.let { onSelected(it.id) } }, onRetest = { vm.pingHosts(shown) })
             }
         }
     }
@@ -248,7 +248,7 @@ internal fun LazyListScope.styledServers(
 /** Server row in a styled card: glow/border per style, favourite star; the row itself is the classic one (menus, swipe, edit). */
 @Composable
 internal fun StyledHostRow(style: ServerStyle, s: ServerEntry, st: AppState, pings: Map<String, Long>, busy: Boolean, compact: Boolean,
-                           vm: AppViewModel, ctx: Context, favorites: Set<String>, onSelected: () -> Unit, onLanSend: (() -> Unit)? = null) {
+                           vm: AppViewModel, ctx: Context, favorites: Set<String>, onSelected: (String) -> Unit, onLanSend: (() -> Unit)? = null) {
     val c = ssColors(style)
     val sel = s.id == st.selectedServerId
     val canvas = LocalServerCanvas.current

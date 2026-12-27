@@ -622,6 +622,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** Select a row without starting a service; the screen owns VPN consent and tap lifecycle. */
+    fun prepareServerTap(id: String): Boolean? {
+        val cur = store.snapshot()
+        if (cur.servers.none { it.id == id }) return null
+        val changed = cur.autoSelect || cur.selectedServerId != id
+        if (changed) store.selectServer(id)
+        return changed
+    }
+
     fun select(id: String) {
         val cur = store.snapshot()
         val changed = cur.autoSelect || cur.selectedServerId != id

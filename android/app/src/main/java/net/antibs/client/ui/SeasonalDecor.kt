@@ -8,7 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -28,10 +28,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,10 @@ internal fun SeasonalHolidayStrip(
     val colors = pal.colors.map { Color(it.toInt()) }
     val textColor = if (fx.labelColor != 0L) Color(fx.labelColor.toInt()) else Color(pal.text.toInt())
     val reduce = !animate || systemReduceMotion(LocalContext.current)
+    if (holiday.id == "ny") {
+        FestiveLightsStrip(holiday, fx, colors, textColor, modifier, reduce)
+        return
+    }
     val motion = rememberInfiniteTransition(label = "holiday-motion")
     val shiftAnim by motion.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -74,14 +80,8 @@ internal fun SeasonalHolidayStrip(
         animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
         label = "pulse",
     )
-    val bulbsAnim by motion.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
-        label = "bulbs",
-    )
     val shift = if (reduce) 0f else shiftAnim
     val pulse = if (reduce) 1f else pulseAnim
-    val blink = if (reduce) 1f else bulbsAnim
     val shape = RoundedCornerShape(16.dp)
     val fs = (13f * fx.labelSize / 100f).coerceIn(11f, 18f).sp
     Box(
@@ -134,20 +134,97 @@ internal fun SeasonalHolidayStrip(
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        if (holiday.id == "ny") {
-            val d = LocalDensity.current.density
-            Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp)) {
-                val bulbs = listOf(Color(0xFFFF4D4D), Color(0xFFFFC145), Color(0xFF4BE08A), Color(0xFF4DA3FF))
-                val n = 7
-                val y = size.height * 0.45f
-                for (i in 0 until n) {
-                    val x = size.width * (0.12f + 0.76f * i / (n - 1).toFloat())
-                    val a = if (reduce) 0.95f else (0.4f + 0.6f * ((sin((blink * 6.28f) + i * 1.3f) + 1f) / 2f))
-                    val c = bulbs[i % bulbs.size]
-                    drawCircle(c.copy(alpha = 0.28f * a), 3.2f * d, Offset(x, y))
-                    drawCircle(c.copy(alpha = a), 1.5f * d, Offset(x, y))
+    }
+}
+
+/** Burgundy and amber, with calm sequential lights, not the former rainbow strip. */
+@Composable
+private fun FestiveLightsStrip(
+    holiday: Holiday,
+    fx: SeasonalFx,
+    colors: List<Color>,
+    textColor: Color,
+    modifier: Modifier,
+    reduceMotion: Boolean,
+) {
+    // When animations are disabled no infinite transition is created.
+    val phase = if (reduceMotion) 0f else {
+        val transition = rememberInfiniteTransition(label = "festive-lights")
+        val value by transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(7200, easing = LinearEasing), RepeatMode.Restart),
+            label = "golden-sheen",
+        )
+        value
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier
+            .height(32.dp)
+            .widthIn(min = 120.dp)
+            .clip(shape)
+            .border(1.dp, Color(0xFFB88A49), shape)
+            .graphicsLayer { alpha = (fx.labelAlpha / 100f).coerceIn(0.2f, 1f) },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            drawRect(Brush.linearGradient(colors, start = Offset.Zero, end = Offset(w, h)))
+            val hx = if (reduceMotion) w * .62f else -w * .25f + w * 1.5f * phase
+            val spread = w * .23f
+            drawRect(Brush.linearGradient(
+                listOf(Color.Transparent, Color(0xFFFFCC83).copy(alpha = .14f), Color.Transparent),
+                start = Offset(hx - spread, 0f), end = Offset(hx + spread, h),
+            ))
+
+            // Fine hanging wire, inside the top edge; the text and tree remain unobscured.
+            val left = 14.dp.toPx().coerceAtMost(w * .13f)
+            val right = w - left
+            val count = ((right-left) / 28.dp.toPx()).toInt().coerceIn(4, 12)
+            val step = (right-left) / (count-1)
+            val y = 2.4.dp.toPx()
+            val wire = Path().apply {
+                moveTo(left, y)
+                for (i in 1 until count) {
+                    val x = left + step*i
+                    quadraticTo(x-step/2f, y+1.5.dp.toPx(), x, y)
                 }
             }
+            drawPath(wire, Color(0xFFAA7D40), style = Stroke(width = .65.dp.toPx(), cap = StrokeCap.Round))
+            val warm = Color(0xFFFFBD51)
+            for (i in 0 until count) {
+                val x = left + step*i
+                val glow = if (reduceMotion) .9f else .58f + .42f * ((sin(phase * 12.56637f - i * .72f) + 1f) / 2f)
+                val center = Offset(x, y + 1.dp.toPx())
+                drawCircle(warm.copy(alpha = .13f * glow), 3.2.dp.toPx(), center)
+                drawCircle(warm.copy(alpha = .32f * glow), 2.dp.toPx(), center)
+                drawCircle(Color(0xFFFFD78C).copy(alpha = glow), 1.2.dp.toPx(), center)
+                drawCircle(Color(0xFFFFF7D6).copy(alpha = glow), .65.dp.toPx(), center)
+            }
+            // Small evergreen sprigs at the corners, not a second animated effect.
+            for (side in listOf(1f, -1f)) {
+                val anchor = if (side > 0) 7.dp.toPx() else w - 7.dp.toPx()
+                val stemEnd = Offset(anchor + side * 8.dp.toPx(), 7.dp.toPx())
+                drawLine(Color(0xFF987144), Offset(anchor, 1.8.dp.toPx()), stemEnd, .7.dp.toPx(), StrokeCap.Round)
+                for (i in 1..4) {
+                    val x = anchor + side * i * 1.5.dp.toPx()
+                    val yy = (2f + i*.75f).dp.toPx()
+                    drawLine(Color(0xFF59834B), Offset(x, yy), Offset(x-side*3.dp.toPx(), yy+3.dp.toPx()), .65.dp.toPx(), StrokeCap.Round)
+                    drawLine(Color(0xFF84A662), Offset(x, yy), Offset(x+side*2.dp.toPx(), yy-2.dp.toPx()), .65.dp.toPx(), StrokeCap.Round)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(holiday.emoji, fontSize = (16f * fx.labelSize / 100f).coerceIn(14f, 22f).sp, maxLines = 1)
+            Text(
+                "  ${holiday.name}", color = textColor,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = (13f * fx.labelSize / 100f).coerceIn(11f, 18f).sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
         }
     }
 }
