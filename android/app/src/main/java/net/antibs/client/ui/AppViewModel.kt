@@ -1444,6 +1444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val dir = getApplication<Application>().filesDir
             val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { net.antibs.client.data.MuslimDates.refresh(dir) }.getOrDefault(false) }
+            if (ok) net.antibs.client.service.SeasonalLauncherIcons.schedule(getApplication<Application>(), refreshSoon = true)
             if (!silent) muslimStatus.intValue = if (ok) 2 else 3
             if (!silent) message(if (ok) "Мусульманские праздники обновлены" else "Не удалось обновить даты (используется расчёт по календарю)")
         }

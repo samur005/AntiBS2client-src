@@ -200,8 +200,8 @@ data class VpnScheduleCfg(val on: Boolean = false, val notify: Boolean = true, v
 
 object SnowMode {
     const val OFF = "off"; const val AUTO = "auto"; const val ON = "on"
-    /** 2.0.24: winter only — 1 December – end of February (covers the New Year period 31 Dec – 6 Jan). */
-    fun inSeason(date: LocalDate): Boolean = date.monthValue == 12 || date.monthValue <= 2
+    /** Automatic snow follows the New Year decorations, 15 Dec – 15 Jan inclusive. */
+    fun inSeason(date: LocalDate): Boolean = NewYearSeason.contains(date)
 }
 object SeasonalEffectsMode { const val OFF = "off"; const val HOLIDAY = "holiday"; const val ALWAYS = "always" }
 
@@ -222,11 +222,13 @@ data class SeasonalFx(
     val garland: Boolean = true,
     val garlandBlink: Boolean = true,
     val garlandSpeed: Int = 100,
+    // Minimal New Year design has no lights unless explicitly enabled.
+    val newYearGarland: Boolean = false,
 ) {
     /** [holidayMode] = AdvancedSettings.seasonalDecor ("off" / "auto" / id). */
-    fun snowOn(date: LocalDate, holidayMode: String): Boolean = when (snowMode) {
+    fun snowOn(date: LocalDate, holidayMode: String): Boolean = holidayMode != "off" && when (snowMode) {
         SnowMode.ON -> true
-        SnowMode.AUTO -> holidayMode == "auto" && SnowMode.inSeason(date)
+        SnowMode.AUTO -> NewYearSeason.active(date, holidayMode)
         else -> false
     }
     /** 2.0.24: [holidayToday] = today's holiday is New Year — the garland is New Year only; other holidays get just the icon + label. */
@@ -235,6 +237,10 @@ data class SeasonalFx(
         SeasonalEffectsMode.HOLIDAY -> holidayToday
         else -> false
     }
+    /** Explicit always-on lights are preserved; holiday lights in the minimal NY style are opt-in. */
+    fun garlandOn(date: LocalDate, holidayMode: String): Boolean =
+        holidayMode != "off" && garlandOn(newYearGarland && NewYearSeason.active(date, holidayMode))
+
     fun clamped() = copy(labelAlpha = labelAlpha.coerceIn(LABEL_ALPHA_MIN, 100), labelSize = labelSize.coerceIn(LABEL_SIZE_MIN, LABEL_SIZE_MAX),
         snowCount = snowCount.coerceIn(SNOW_MIN, SNOW_MAX), snowSpeed = snowSpeed.coerceIn(SPEED_MIN, SPEED_MAX), snowSize = snowSize.coerceIn(SIZE_MIN, SIZE_MAX),
         garlandSpeed = garlandSpeed.coerceIn(SPEED_MIN, SPEED_MAX))

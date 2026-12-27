@@ -164,7 +164,16 @@ private fun DrawScope.drawFlakes(fl: List<Flake>, t: Float, speed: Float, color:
     for (p in fl) {
         val y = ((p.y + t * p.v * speed) % 1.1f) * size.height * 1.0f - 8 * d
         val x = p.x * size.width + sin(t * 0.8f + p.phase) * p.sway * d
-        drawCircle(color.copy(alpha = 0.85f), p.r * d, Offset(x, y))
+        val radius = p.r * d
+        val center = Offset(x, y)
+        if (p.phase > 5.3f) {
+            for (arm in 0 until 3) {
+                val angle = arm * PI / 3.0
+                val dx = (kotlin.math.cos(angle) * radius * 1.65f).toFloat()
+                val dy = (kotlin.math.sin(angle) * radius * 1.65f).toFloat()
+                drawLine(color.copy(alpha = 0.55f), center - Offset(dx, dy), center + Offset(dx, dy), strokeWidth = (0.65f * d).coerceAtLeast(1f))
+            }
+        } else drawCircle(color.copy(alpha = 0.40f + 0.28f * p.phase / 6.28f), radius * 0.75f, center)
     }
 }
 
@@ -189,10 +198,7 @@ internal fun DrawScope.drawGarland(t: Float, blink: Boolean, speed: Float, top: 
 
 /** Snow / garland decision for today (used by AppRoot and the preview). */
 internal fun seasonalNow(a: AdvancedSettings, date: LocalDate = LocalDate.now()): Pair<Boolean, Boolean> {
-    val holiday = runCatching {
-        if (a.seasonalDecor == "off") null else if (a.seasonalDecor == "auto") HolidayCalendar.current(date, a.customHolidays) else HolidayCalendar.byId(a.seasonalDecor, a.customHolidays)
-    }.getOrNull()
-    return a.seasonalFx.snowOn(date, a.seasonalDecor) to a.seasonalFx.garlandOn(holiday?.id == "ny")
+    return a.seasonalFx.snowOn(date, a.seasonalDecor) to a.seasonalFx.garlandOn(date, a.seasonalDecor)
 }
 
 // ════════════════ Settings pages
@@ -233,18 +239,24 @@ private fun ColorRow(title: String, value: Long, swatches: List<Long> = Seasonal
 @Composable
 internal fun SeasonalPage(vm: AppViewModel, st: net.antibs.client.engine.AppState, onBack: () -> Unit) {
     val a = st.adv; val f = a.seasonalFx
+    val date = LocalSeasonalDate.current
     fun set(b: (SeasonalFx) -> SeasonalFx) = vm.setAdv { it.copy(seasonalFx = b(it.seasonalFx).clamped()) }
     var addOpen by remember { mutableStateOf(false) }
     SettingsScaffold("Сезонные украшения", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             // preview
             Box(Modifier.fillMaxWidth().padding(12.dp).height(120.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF16222E))) {
-                SeasonalOverlay(f, f.snowMode != SnowMode.OFF, f.garland && f.effects != SeasonalEffectsMode.OFF, 6.dp)
-                val h = HolidayCalendar.current(custom = a.customHolidays) ?: HolidayCalendar.all(a.customHolidays).firstOrNull()
-                if (h != null && f.showLabel) SeasonalLabelText(h.emoji, h.name, f, Modifier.align(Alignment.Center))
+                val (previewSnow, previewLights) = seasonalNow(a, date)
+                if (NewYearSeason.active(date, a.seasonalDecor)) {
+                    NewYearPreview(Modifier.align(Alignment.Center))
+                }
+                SeasonalOverlay(f, previewSnow, previewLights, 6.dp)
+                val h = if (a.seasonalDecor == "off") null else if (a.seasonalDecor == "auto") HolidayCalendar.current(date, a.customHolidays) else HolidayCalendar.byId(a.seasonalDecor, a.customHolidays)
+                if (h != null && f.showLabel && !NewYearSeason.active(date, a.seasonalDecor)) SeasonalLabelText(h.emoji, h.name, f, Modifier.align(Alignment.Center))
             }
             SettingsCard("Праздник") {
                 ChoiceRow("Режим", listOf("auto" to "Авто", "off" to "Выкл"), if (a.seasonalDecor == "auto" || a.seasonalDecor == "off") a.seasonalDecor else "") { v -> vm.setAdv { it.copy(seasonalDecor = v) } }
+                HintText("Новый год в режиме «Авто»: 15 декабря – 15 января включительно. Значок приложения меняется вместе с праздником.")
                 HolidayCalendar.all(a.customHolidays).forEach { h ->
                     Row(Modifier.fillMaxWidth().clickable { vm.setAdv { it.copy(seasonalDecor = h.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(a.seasonalDecor == h.id, null); Text("${h.emoji}  ${h.name}" + if (h.custom) " (${h.day}.${h.month})" else "", Modifier.weight(1f).padding(start = 6.dp), fontSize = 14.sp)
@@ -265,8 +277,8 @@ internal fun SeasonalPage(vm: AppViewModel, st: net.antibs.client.engine.AppStat
                 }
             }
             SettingsCard("Снег") {
-                ChoiceRow("Снег", listOf(SnowMode.OFF to "Выкл", SnowMode.AUTO to "Зимой", SnowMode.ON to "Всегда"), f.snowMode) { v -> set { it.copy(snowMode = v) } }
-                HintText("«Зимой» — с 1 декабря по 28 марта, когда праздники в режиме «Авто».")
+                ChoiceRow("Снег", listOf(SnowMode.OFF to "Выкл", SnowMode.AUTO to "Авто", SnowMode.ON to "Всегда"), f.snowMode) { v -> set { it.copy(snowMode = v) } }
+                HintText("«Авто» — 15 декабря – 15 января или при ручном выборе «Новый год».")
                 if (f.snowMode != SnowMode.OFF) {
                     SliderRow("Количество снежинок", f.snowCount, SeasonalFx.SNOW_MIN..SeasonalFx.SNOW_MAX, "") { v -> set { it.copy(snowCount = v) } }
                     SliderRow("Скорость", f.snowSpeed, SeasonalFx.SPEED_MIN..SeasonalFx.SPEED_MAX) { v -> set { it.copy(snowSpeed = v) } }
@@ -278,6 +290,7 @@ internal fun SeasonalPage(vm: AppViewModel, st: net.antibs.client.engine.AppStat
                 ChoiceRow("Эффекты", listOf(SeasonalEffectsMode.OFF to "Выкл", SeasonalEffectsMode.HOLIDAY to "В праздник", SeasonalEffectsMode.ALWAYS to "Всегда"), f.effects) { v -> set { it.copy(effects = v) } }
                 SwitchRow("Гирлянда", f.garland) { v -> set { it.copy(garland = v) } }
                 if (f.garland) {
+                    SwitchRow("Гирлянда на Новый год", f.newYearGarland) { v -> set { it.copy(newYearGarland = v) } }
                     SwitchRow("Мигание", f.garlandBlink) { v -> set { it.copy(garlandBlink = v) } }
                     if (f.garlandBlink) SliderRow("Скорость мигания", f.garlandSpeed, SeasonalFx.SPEED_MIN..SeasonalFx.SPEED_MAX) { v -> set { it.copy(garlandSpeed = v) } }
                 }

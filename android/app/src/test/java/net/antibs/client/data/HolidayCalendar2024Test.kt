@@ -16,7 +16,9 @@ class HolidayCalendar2024Test {
         assertEquals("ashura", id(2027, 6, 15)); assertEquals("mawlid", id(2027, 8, 14))
     }
     @Test fun fixedRanges() {
+        assertNull(id(2026, 12, 14)); assertEquals("ny", id(2026, 12, 15))
         assertEquals("ny", id(2026, 12, 31)); assertEquals("ny", id(2027, 1, 6)); assertEquals("xmas", id(2027, 1, 7))
+        assertEquals("ny", id(2027, 1, 15)); assertNull(id(2027, 1, 16))
         assertEquals("victory", id(2026, 5, 9)); assertNull(id(2026, 4, 1))
     }
     @Test fun overrideWinsForItsYear() {
@@ -34,7 +36,11 @@ class HolidayCalendar2024Test {
         assertNull(MuslimDates.fetch(2026) { null })
     }
     @Test fun seasonRules() {
-        assertTrue(SnowMode.inSeason(LocalDate.of(2026, 2, 28))); assertFalse(SnowMode.inSeason(LocalDate.of(2026, 3, 10)))
+        assertFalse(SnowMode.inSeason(LocalDate.of(2026, 12, 14)))
+        assertTrue(SnowMode.inSeason(LocalDate.of(2026, 12, 15)))
+        assertTrue(SnowMode.inSeason(LocalDate.of(2027, 1, 15)))
+        assertFalse(SnowMode.inSeason(LocalDate.of(2027, 1, 16)))
+        assertFalse(SnowMode.inSeason(LocalDate.of(2027, 2, 28)))
         val fx = SeasonalFx(); assertFalse(fx.garlandOn(false)); assertTrue(fx.garlandOn(true))
     }
 }

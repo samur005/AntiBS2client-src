@@ -25,9 +25,9 @@ data class MuslimOverride(val id: String, val year: Int, val month: Int, val day
 
 object HolidayCalendar {
     private class Rule(val id: String, val sm: Int, val sd: Int, val em: Int, val ed: Int)
-    /** New Year 31 Dec – 6 Jan, Christmas 7 – 8 Jan (no overlap). */
+    /** New Year decorations span 15 Dec – 15 Jan; Christmas retains its own label on 7–8 Jan. */
     private val FIXED = listOf(
-        Rule("ny", 12, 31, 1, 6), Rule("xmas", 1, 7, 1, 8), Rule("defender", 2, 23, 2, 23), Rule("womens", 3, 8, 3, 8),
+        Rule("xmas", 1, 7, 1, 8), Rule("ny", 12, 15, 1, 15), Rule("defender", 2, 23, 2, 23), Rule("womens", 3, 8, 3, 8),
         Rule("victory", 5, 9, 5, 9), Rule("russia", 6, 12, 6, 12), Rule("unity", 11, 4, 11, 4),
     )
     /** Muslim holidays: id → Hijri month, first Hijri day, length in days. */

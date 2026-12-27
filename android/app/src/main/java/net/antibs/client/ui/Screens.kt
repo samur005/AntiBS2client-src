@@ -82,6 +82,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -257,6 +258,20 @@ private fun parentOf(p: Page): Page = when (p) {
 fun AppRoot(vm: AppViewModel) {
     val ui by vm.ui.collectAsState()
     val st by vm.state.collectAsState()
+    // Refresh local dates while the app stays open, including at the season boundary.
+    val seasonalDate by produceState(java.time.LocalDate.now()) {
+        while (true) {
+            value = java.time.LocalDate.now()
+            delay(10_000L)
+        }
+    }
+    val newYear = net.antibs.client.data.NewYearSeason.active(seasonalDate, st.adv.seasonalDecor)
+    val iconContext = LocalContext.current.applicationContext
+    LaunchedEffect(seasonalDate, st.adv.seasonalDecor, st.adv.customHolidays) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            net.antibs.client.service.SeasonalLauncherIcons.refresh(iconContext)
+        }
+    }
     // Read the collected preference (StateFlow), never a one-shot store.theme() snapshot.
     val stylePrefs = Styles.get(LocalContext.current)
     val appStyle by stylePrefs.style.collectAsState()
@@ -264,7 +279,7 @@ fun AppRoot(vm: AppViewModel) {
     val langTag = I18n.tag
     val layoutDir = if (AppLang.isRtl(langTag)) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
     AntiBSTheme(ui.theme, st.adv.accent, appStyle, st.adv.fontFamily, st.adv.fontScalePct) {
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir, LocalSelectionGlow provides st.adv.selectionGlow) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir, LocalSelectionGlow provides st.adv.selectionGlow, LocalNewYearDecor provides newYear, LocalSeasonalDate provides seasonalDate) {
     // 1.0.55: every Compose haptic respects «Вибрация» (Настройки интерфейса); the system touch-feedback setting applies too.
     val hapticView = androidx.compose.ui.platform.LocalView.current
     val gatedHaptic = remember(hapticView, st.adv.haptics) { AppHaptics.feedback(hapticView, st.adv.haptics) }
@@ -328,7 +343,7 @@ fun AppRoot(vm: AppViewModel) {
             }
             // 2.0.6 (ABS): snow + garland over the main screen (draw-only, no touch handling)
             if (page == Page.Main) {
-                val (snowOn, garlandOn) = remember(st.adv.seasonalFx, st.adv.seasonalDecor, st.adv.customHolidays) { seasonalNow(st.adv) }
+                val (snowOn, garlandOn) = seasonalNow(st.adv, seasonalDate)
                 SeasonalOverlay(st.adv.seasonalFx, snowOn, garlandOn, androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
             }
             UpdateDialog(vm)
@@ -915,7 +930,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     subExtraMenu = { sb, close -> GroupingMenuItems(vm, st.adv.serverGrouping, sb.id, close) },
                     onSubDelete = { vm.removeSubscription(it.id) },
                     compact = true,
-                    holiday = net.antibs.client.data.HolidayStyle.stripHoliday(st.adv.seasonalDecor, st.adv.seasonalFx.showLabel, st.adv.customHolidays),
+                    holiday = net.antibs.client.data.HolidayStyle.stripHoliday(st.adv.seasonalDecor, st.adv.seasonalFx.showLabel, st.adv.customHolidays, LocalSeasonalDate.current),
                     holidayFx = st.adv.seasonalFx,
                 )
                 if (filterTabs.isNotEmpty()) {
@@ -1094,21 +1109,16 @@ private fun TopBar(
     // Refresh: pull-to-refresh, ↻ / ⋮ «Обновить» on each subscription card, and the auto-update interval.
     val tint = MaterialTheme.colorScheme.onBackground
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(
-            painter = painterResource(id = net.antibs.client.R.drawable.brand_icon),
-            contentDescription = null,
-            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
-        )
+        WinterBrandIcon(LocalNewYearDecor.current)
         Spacer(Modifier.width(9.dp))
-        Text(
-            "AntiBS2client",
+        WinterBrandTitle(
+            enabled = LocalNewYearDecor.current,
             style = TextStyle(
                 brush = AntiBSColors.fabBrush,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.4.sp,
             ),
-            maxLines = 1,
         )
         Spacer(Modifier.weight(1f))
         // 1.0.47: theme toggle in the top bar: Светлая → Тёмная → AMOLED → Светлая (Как в системе → the opposite)
@@ -1186,7 +1196,8 @@ internal fun ConnectionCard(
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
+        modifier = Modifier.fillMaxWidth().snowCap(LocalNewYearDecor.current)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
             .pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) },
     ) {
         Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) { // 2.0.11: tighter (power-button gap)
@@ -1998,6 +2009,7 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
                 .weight(1f)
                 .height(48.dp)
                 .clip(shape)
+                .snowCap(LocalNewYearDecor.current && !preview)
                 .background(btnColor)
                 .drawWithContent {
                     val progress = phase?.value

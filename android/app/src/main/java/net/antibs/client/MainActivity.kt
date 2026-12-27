@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
             // 1.0.25: back to the app → refresh subscriptions older than the auto-update interval.
             androidx.lifecycle.compose.LifecycleStartEffect(vm) {
                 vm.refreshStale()
+                net.antibs.client.service.SeasonalLauncherIcons.schedule(applicationContext, refreshSoon = true)
                 onStopOrDispose { }
             }
             // 1.0.22: «Хост удалён» + «Отменить».
