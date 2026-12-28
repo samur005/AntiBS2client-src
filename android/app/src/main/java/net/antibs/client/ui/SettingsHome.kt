@@ -161,6 +161,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                         NavRow("Прокси для выбранных приложений", when (a.perAppMode) { "include" -> "Только выбранные · ${a.perAppInclude.size}"; "bypass" -> "Все, кроме выбранных · ${a.perAppBypass.size}"; else -> "Все приложения" }) { open("PerApp") }
                         NavRow("Надёжность и запуск", listOfNotNull(
                             if (a.autoConnectOnLaunch) "Подключение при запуске" else null,
+                            if (a.autoReconnect) "Автопереподключение" else null,
                             if (a.tunnelBindBlock) "Блокировка обхода" else null).joinToString(" · ").ifEmpty { "Работа в фоне, защита" }) { open("Vpn") }
                         NavRow("Ядра и протоколы", "Xray ${BuildConfig.XRAY_VERSION} · ${if (st.xrayTun) "Xray TUN" else "hev-tunnel"} · qWDTT") { open("SetCores") }
                         NavRow("Сеть и DNS", listOfNotNull("MTU ${a.tunMtu}", if (a.localDns) "локальный DNS" else null, if (st.bypassLan) "обход LAN" else null).joinToString(" · ")) { open("SetNet") }
@@ -364,6 +365,7 @@ internal fun SettingsHome(vm: AppViewModel, ui: UiSettings, onBack: () -> Unit, 
                 // ───────────── «Надёжность и запуск»
                 "Vpn" -> {
                     SettingsCard("Запуск") {
+                        SwitchRow("Автопереподключение", a.autoReconnect, subtitle = "Восстанавливать подключение при смене сети, потере интернета и пинга. Ручное отключение отменяет повторы.") { v -> vm.setAdv { it.copy(autoReconnect = v) } }
                         SwitchRow("Уведомлять о другой VPN-программе", a.revokeNotify, subtitle = "Если включили другой VPN, наш отключается и 5 мин не переподключается сам; показать уведомление") { v -> vm.setAdv { it.copy(revokeNotify = v) } }
                         SwitchRow("Подключаться при запуске приложения", a.autoConnectOnLaunch) { v -> vm.setAdv { it.copy(autoConnectOnLaunch = v) } }
                         NavRow("Расписание VPN", net.antibs.client.service.VpnScheduler.load(ctx).let { c -> if (c.on) "Вкл · правил: ${c.rules.size}" else "Выкл" }, subtitle = "Включать и выключать VPN по времени и дням") { open("Schedule") }

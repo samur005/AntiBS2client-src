@@ -230,6 +230,8 @@ data class AdvancedSettings(
     /** vpn | proxy */
     val mode: String = "vpn",
     val resolveServers: Boolean = false,
+    /** Recover an intentionally started VPN after network/tunnel failures; never start it at boot. */
+    val autoReconnect: Boolean = true,
     val excludedRoutes: List<String> = emptyList(),
     // Ping
     /** get | head | tcp | icmp */

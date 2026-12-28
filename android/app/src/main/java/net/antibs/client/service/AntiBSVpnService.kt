@@ -11,6 +11,15 @@ import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.net.Network
+import net.antibs.client.engine.AutoReconnectPolicy
+import net.antibs.client.engine.SpeedNet
+import net.antibs.client.engine.TunnelProbe
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import net.antibs.client.MainActivity
 import net.antibs.client.R
 import net.antibs.client.data.EngineKind
@@ -64,52 +73,230 @@ class AntiBSVpnService : VpnService() {
     private var autoThread: Thread? = null
     private val sessionGate = Any()
     private var session = 0
+    @Volatile private var wanted = false
+    @Volatile private var destroyed = false
+    @Volatile private var latestStartId = 0
+    private val policy = AutoReconnectPolicy()
+    private var tick: ScheduledFuture<*>? = null
+    private var targetId: String? = null
+    @Volatile private var connecting = false
+    private var reconnectEnabled = false
+    private var probeGen: Int? = null
+    private var nextProbeAt = 0L
+    private var waitingMessage = ""
 
     @Volatile private var watchdog: net.antibs.client.engine.ConnectWatchdog? = null
-    private fun bumpSession(): Int = synchronized(sessionGate) { ++session }
-    private fun isCurrent(gen: Int): Boolean = synchronized(sessionGate) { gen == session }
+    private fun request(want: Boolean): Int = synchronized(sessionGate) { wanted = want; ++session }
+    private fun advance(gen: Int): Int? = synchronized(sessionGate) {
+        if (!wanted || destroyed || gen != session) null else ++session
+    }
+    private fun isCurrent(gen: Int): Boolean = synchronized(sessionGate) { gen == session && wanted && !destroyed }
+    private fun cancelIfCurrent(gen: Int): Int? = synchronized(sessionGate) {
+        if (!wanted || destroyed || gen != session) null else { wanted = false; ++session }
+    }
+    private fun generation(): Int = synchronized(sessionGate) { session }
+    private fun canAutoConnect(adv: AdvancedSettings): Boolean = !RevokeGuard.holdingNow(this) &&
+        (adv.mode == "proxy" || VpnService.prepare(this) == null)
+    private fun releaseStopped(gen: Int, id: Int) {
+        synchronized(sessionGate) {
+            if (session != gen || wanted) return
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
+            stopSelfResult(id)
+        }
+        VpnTileService.refresh(this)
+    }
+    private fun post(action: () -> Unit) { try { control.execute { action() } } catch (_: java.util.concurrent.RejectedExecutionException) {} }
+    private fun physicalNetwork(): Network? = runCatching {
+        getSystemService(ConnectivityManager::class.java)?.let { SpeedNet.physicalNetwork(it) }
+    }.getOrNull()
+    private fun now() = SystemClock.elapsedRealtime()
+
 
     override fun onCreate() {
         super.onCreate()
         net.antibs.client.engine.ClientPresence.get(this)
+        // Observe the *physical* network, not the VPN's virtual default-network identity.
+        tick = control.scheduleWithFixedDelay({
+            if (!destroyed) try { recoveryTick() } catch (_: Exception) { /* next tick retries observation */ }
+        }, 1, 2, TimeUnit.SECONDS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when (intent?.action) {
             ACTION_CONNECT -> {
-                RevokeGuard.clear(this)   // auto paths check the guard before sending CONNECT
+                RevokeGuard.clear(this)   // explicit connect; automatic paths check the guard before sending CONNECT
+                val gen = request(true)
                 startForegroundCompat("Подключение…")
-                thread(name = "vpn-connect") { connect() }
+                post { beginIntent(gen) }
             }
-            ACTION_DISCONNECT -> thread(name = "vpn-disconnect") { disconnect() }
-            else -> if (!running) stopSelf()
+            ACTION_DISCONNECT -> {
+                val gen = request(false) // invalidate delayed probes and callbacks immediately
+                post { disconnect(gen) }
+            }
+            else -> if (!wanted) stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY // never resurrect a request after OS process death without a new CONNECT intent
     }
 
     override fun onRevoke() {
-        // 2.0.8: another VPN app took over — tear down (core, TUN, watchdog/auto threads via stopAll), mark the
-        // revoke so automatic restarts hold off, and tell the user once.
+        val gen = request(false)
         VpnState.log("VPN отключён системой: включена другая VPN-программа")
         RevokeGuard.mark(this)
         val notify = runCatching { AppStore(this).snapshot().adv.revokeNotify }.getOrDefault(true)
-        thread(name = "vpn-revoke") {
-            disconnect()
-            VpnState.set(VpnStatus(ConnState.DISCONNECTED, message = "Включена другая VPN-программа"))
-            VpnTileService.refresh(this)
+        post {
+            if (generation() != gen) return@post
+            disconnect(gen, "Включена другая VPN-программа")
             if (notify) RevokeGuard.notifyRevoked(this)
         }
-        super.onRevoke()
+        // VpnService's default onRevoke immediately stops the service. Defer our stop to the
+        // serialized disconnect instead, so teardown and the DISCONNECTED status are not skipped.
     }
 
     override fun onDestroy() {
-        thread { disconnect() }
+        val cleanup = wanted || running || connecting
+        request(false)
+        destroyed = true
+        tick?.cancel(false)
+        if (cleanup) post { policy.stop(); stopAll() }
         super.onDestroy()
     }
 
-    private fun connect() {
+    private fun beginIntent(gen: Int) {
+        if (!isCurrent(gen)) return
+        val st = AppStore(this)
+        val entry = st.selectedServer()
+        targetId = entry?.id
+        currentEntry = entry
+        reconnectEnabled = st.snapshot().adv.autoReconnect
+        probeGen = null
+        nextProbeAt = 0L
+        connecting = false
+        waitingMessage = ""
+        val key = physicalNetwork()?.toString()
+        val wait = reconnectEnabled && key == null && entry != null
+        policy.begin(key, now(), wait)
+        if (wait) {
+            stopAll()
+            currentEntry = entry
+            waiting(gen, "Ожидание сети…")
+        } else performConnect(gen)
+    }
+
+    private fun waiting(gen: Int, message: String) {
+        if (!isCurrent(gen) || waitingMessage == message) return
+        waitingMessage = message
+        val entry = currentEntry
+        VpnState.set(VpnStatus(ConnState.CONNECTING, serverName = entry?.name.orEmpty(),
+            protocol = entry?.let { UiLogic.protocolGroup(it) }.orEmpty(), message = message))
+        startForegroundCompat(message)
+    }
+
+    /** All restarts, native starts/stops, asynchronous helper callbacks and failures run on one control worker. */
+    private fun recoveryTick() {
+        val gen = generation()
+        if (!isCurrent(gen)) return
+        val adv = AppStore(this).snapshot().adv
+        val key = physicalNetwork()?.toString()
+        if (!adv.autoReconnect) {
+            if (reconnectEnabled && policy.waiting && !running && !connecting) finishError(gen, "Автопереподключение отключено")
+            reconnectEnabled = false
+            policy.begin(key, now(), false)
+            return
+        }
+        if (!reconnectEnabled) { policy.begin(key, now(), false); reconnectEnabled = true }
+        // Another VPN may acquire permission before onRevoke is delivered. Never fight it.
+        // Query ownership through prepare(): activeNetwork can briefly retain our old VPN after
+        // a controlled TUN teardown, so it must not be used to identify a foreign VPN.
+        if (!canAutoConnect(adv)) {
+            val stopGen = cancelIfCurrent(gen) ?: return
+            disconnect(stopGen, "VPN отключён системой")
+            return
+        }
+        policy.networkChanged(key, now())
+        if (!connecting && policy.canAttempt(now())) {
+            val next = advance(gen) ?: return
+            policy.takeAttempt()
+            waitingMessage = ""
+            VpnState.log("автопереподключение: повторное подключение")
+            performConnect(next)
+            return
+        }
+        if (!running && !connecting && policy.waiting) {
+            waiting(gen, if (key == null) "Ожидание сети…" else "Автопереподключение…")
+            return
+        }
+        if (!running || connecting || policy.waiting || key == null || probeGen != null || probeBusy.get() || now() < nextProbeAt) return
+        val port = net.antibs.client.data.LocalProxy.port(adv)
+        val url = adv.pingUrl.takeIf { candidate ->
+            runCatching { java.net.URI(candidate).let { it.host != null && it.scheme.lowercase() in listOf("http", "https") } }.getOrDefault(false)
+        } ?: AdvancedSettings.DEFAULT_PING_URL
+        val method = UiLogic.tunnelPingMethod(adv.pingType)
+        val timeout = adv.pingTimeoutSec.coerceIn(2, 15) * 1000
+        val custom = currentEntry?.xray?.protocol == "custom"
+        val auto = pinSetup != null
+        // The probe is through the existing SOCKS inbound, not the raw physical path. Its bounded I/O must not
+        // block manual disconnect or concurrent network observations; results of stale sessions are discarded.
+        if (!probeBusy.compareAndSet(false, true)) return
+        probeGen = gen
+        probes.execute {
+            val result = try { runCatching { TunnelProbe.check(port, url, method, timeout) }.getOrNull() }
+                finally { probeBusy.set(false) }
+            post {
+                if (probeGen == gen) probeGen = null
+                if (!isCurrent(gen) || !running || physicalNetwork()?.toString() != key ||
+                    !AppStore(this).snapshot().adv.autoReconnect) return@post
+                nextProbeAt = now() + AutoReconnectPolicy.PROBE_PERIOD_MS
+                // A custom JSON with no SOCKS inbound cannot be safely judged by this probe.
+                if (custom && result == TunnelProbe.Result.NoInbound) return@post
+                policy.probe(result is TunnelProbe.Result.Ok, now(), auto)
+                if (policy.waiting) VpnState.log("автопереподключение: туннель не отвечает")
+            }
+        }
+    }
+
+    private fun finishError(gen: Int, message: String) {
+        val id = latestStartId
+        val stoppedGen = cancelIfCurrent(gen) ?: return
+        connecting = false
+        policy.stop()
+        stopAll()
+        if (generation() != stoppedGen || wanted) return
+        VpnState.set(VpnStatus(ConnState.ERROR, serverName = currentEntry?.name.orEmpty(), message = message))
+        releaseStopped(stoppedGen, id)
+    }
+
+    private fun failAttempt(gen: Int, message: String) {
+        if (!isCurrent(gen)) return
+        val adv = AppStore(this).snapshot().adv
+        if (!adv.autoReconnect || !canAutoConnect(adv)) {
+            finishError(gen, message)
+            return
+        }
+        // The actual session is no longer live, but its intentional target remains armed until disconnect.
+        val next = advance(gen) ?: return
+        connecting = false
+        stopAll()
+        waitingMessage = ""
+        policy.failed(now())
+        waiting(next, if (physicalNetwork() == null) "Ожидание сети…" else "Автопереподключение…")
+    }
+
+    private fun performConnect(gen: Int) {
+        try { connect(gen) }
+        catch (e: Throwable) {
+            if (isCurrent(gen)) {
+                VpnState.log("ошибка: ${e.message}")
+                failAttempt(gen, e.message ?: "ошибка")
+            }
+        }
+    }
+
+    private fun connect(gen: Int) {
+        if (!isCurrent(gen)) return
+        connecting = true
+        waitingMessage = ""
         XrayCore.installCertPins()
-        val gen = bumpSession()
         val switching = running
         if (switching) {
             VpnState.update { it.copy(state = ConnState.CONNECTING, message = "Переключение…") }
@@ -120,14 +307,15 @@ class AntiBSVpnService : VpnService() {
         val store = AppStore(this)
         val snap = store.snapshot()
         // 1.0.8: no auto-select mode; AppStore normalizes the selection to a real host.
-        val entry = store.selectedServer()
+        val entry = targetId?.let { id -> store.servers().firstOrNull { it.id == id } }
         if (!isCurrent(gen)) return
-        if (entry == null) { VpnState.set(VpnStatus(ConnState.ERROR, message = "Сервер не выбран")); stopSelf(); return }
+        if (entry == null) { finishError(gen, "Сервер не выбран или удалён"); return }
         val a = snap.adv
         VpnState.log("опции: mux=${snap.mux} frag=${snap.fragmentation} noise=${a.noise} ip=${snap.ipType} lan=${snap.allowLan} bypass=${snap.bypassLan} " +
             "режим=${a.mode} туннель=${if (snap.xrayTun) "Xray TUN" else "hev-socks5"} mtu=${a.tunMtu} per-app=${a.perAppMode}" +
             (activeRouting(snap)?.let { " маршрутизация=«${it.name}»" } ?: ""))
         currentEntry = entry
+        probeGen = null
         val protocol = UiLogic.protocolGroup(entry)
         balancerMembers = emptyList()
         jsonAuto = null
@@ -144,24 +332,23 @@ class AntiBSVpnService : VpnService() {
             else -> net.antibs.client.engine.ConnectWatchdog.TIMEOUT_MS
         }
         watchdog = net.antibs.client.engine.ConnectWatchdog(wdMs) {
-            if (!isCurrent(gen)) return@ConnectWatchdog
-            bumpSession()
-            val stage = VpnState.detail.value
-            VpnState.log("нет подключения за ${wdMs / 1000} с — попытка прервана" + (stage?.let { " (этап: $it)" } ?: ""))
-            stopAll()
-            VpnState.set(VpnStatus(ConnState.ERROR, serverName = entry.name, message = net.antibs.client.engine.ConnectWatchdog.MESSAGE + " за ${wdMs / 1000} с" + (stage?.let { " — $it" } ?: "")))
-            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
-            stopSelf()
-            VpnTileService.refresh(this)
+            val expiredGen = advance(gen) ?: return@ConnectWatchdog
+            post {
+                if (!isCurrent(expiredGen)) return@post
+                val stage = VpnState.detail.value
+                val msg = net.antibs.client.engine.ConnectWatchdog.MESSAGE + " за ${wdMs / 1000} с" + (stage?.let { " — $it" } ?: "")
+                VpnState.log("нет подключения: $msg")
+                failAttempt(expiredGen, msg)
+            }
         }.start()
         try {
             when (entry.engine) {
                 EngineKind.XRAY -> {
                     val reason = entry.xray?.unsupportedReason
-                    if (!reason.isNullOrBlank()) throw IllegalStateException(reason)
+                    if (!reason.isNullOrBlank()) { finishError(gen, reason); return }
                     if (entry.xray != null && !ProtocolSupport.isRunnable(entry.xray!!.protocol)) {
-                        throw IllegalStateException(ProtocolSupport.unsupportedReason(entry.xray!!.protocol)
-                            ?: "Протокол ${entry.xray!!.protocol} не поддерживается")
+                        finishError(gen, ProtocolSupport.unsupportedReason(entry.xray!!.protocol)
+                            ?: "Протокол ${entry.xray!!.protocol} не поддерживается"); return
                     }
                     val dns = SingBoxEngine.underlyingDns(this)
                     var all = store.servers()
@@ -214,9 +401,7 @@ class AntiBSVpnService : VpnService() {
         } catch (e: Throwable) {
             if (!isCurrent(gen)) return
             VpnState.log("ошибка: ${e.message}")
-            VpnState.set(VpnStatus(ConnState.ERROR, serverName = entry.name, message = e.message ?: "ошибка"))
-            stopAll()
-            stopSelf()
+            if (e is PermanentConnectionError) finishError(gen, e.message ?: "ошибка") else failAttempt(gen, e.message ?: "ошибка")
         }
     }
 
@@ -226,6 +411,8 @@ class AntiBSVpnService : VpnService() {
      *  - off → a new free port is picked, saved (Settings → Inbounds shows it) and reported.
      * Login and password are never changed here.
      */
+    private class PermanentConnectionError(message: String) : IllegalStateException(message)
+
     private fun ensureSocksPort(store: AppStore) {
         val lp = net.antibs.client.data.LocalProxy
         var first = true
@@ -238,7 +425,7 @@ class AntiBSVpnService : VpnService() {
                 val msg = net.antibs.client.data.I18n.t("socks_port_busy_locked", r.port)
                 VpnState.log("SOCKS-порт ${r.port} занят другим приложением — порт зафиксирован, подключение отменено")
                 VpnState.notice(msg)
-                throw IllegalStateException(msg)
+                throw PermanentConnectionError(msg)
             }
             is net.antibs.client.data.LocalProxy.PortCheck.Reassigned -> {
                 store.update { it.copy(adv = it.adv.copy(socksPort = r.port)) }
@@ -337,41 +524,37 @@ class AntiBSVpnService : VpnService() {
             turnTcp = st.qwdttTurnTcp,
             authMode = st.qwdttAuth,
             globalWorkers = st.qwdttWorkers,
-            onWgConfig = wg@{ wg ->
-                if (!isCurrent(gen)) return@wg
-                try {
-                    startXray(XrayConfigBuilder.forQwdtt(wg, opts(store)), entry.name, protocol, gen)
-                } catch (e: Throwable) {
-                    if (!isCurrent(gen)) return@wg
-                    VpnState.log("ошибка Xray: ${e.message}")
-                    VpnState.set(VpnStatus(ConnState.ERROR, serverName = entry.name, message = e.message ?: "ошибка"))
-                    stopAll(); stopSelf()
+            onWgConfig = { wg ->
+                post {
+                    if (!isCurrent(gen)) return@post
+                    try { startXray(XrayConfigBuilder.forQwdtt(wg, opts(store)), entry.name, protocol, gen) }
+                    catch (e: Throwable) {
+                        if (!isCurrent(gen)) return@post
+                        VpnState.log("ошибка Xray: ${e.message}")
+                        failAttempt(gen, e.message ?: "ошибка")
+                    }
                 }
             },
-            onFatal = fatal@{ msg ->
-                if (!isCurrent(gen)) return@fatal
-                if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                    VpnState.log(msg)
-                    VpnState.set(VpnStatus(ConnState.ERROR, serverName = entry.name, message = msg))
-                    stopAll(); stopSelf()
-                }
-            },
+            onFatal = { msg -> handleEngineExit(gen, msg) },
         )
         QwdttEngine.current = engine
         engine.start()
     }
 
+    private fun handleEngineExit(gen: Int, message: String) {
+        post {
+            if (!isCurrent(gen) || (!running && !connecting)) return@post
+            VpnState.log(message)
+            if (message.startsWith("qWDTT: ошибка авторизации") || message.startsWith("qWDTT: сессия MAX истекла")) {
+                finishError(gen, message) // an explicit login is required, not an automatic retry
+            } else failAttempt(gen, message)
+        }
+    }
+
     private fun startMieru(config: String, port: Int, name: String, gen: Int) {
         if (!isCurrent(gen)) return
                 val engine = MieruEngine(this, config, port)
-        engine.onExit = exit@{ msg ->
-            if (!isCurrent(gen)) return@exit
-            if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                VpnState.log(msg)
-                VpnState.set(VpnStatus(ConnState.ERROR, serverName = name, message = msg))
-                stopAll(); stopSelf()
-            }
-        }
+        engine.onExit = { msg -> handleEngineExit(gen, msg) }
         MieruEngine.register(engine)
         engine.start()
         if (!isCurrent(gen)) { engine.stop() }
@@ -381,14 +564,7 @@ class AntiBSVpnService : VpnService() {
     private fun startOlcrtc(p: net.antibs.client.data.XrayProfile, port: Int, dnsKey: String, name: String, gen: Int) {
         if (!isCurrent(gen)) return
         val engine = net.antibs.client.engine.OlcrtcEngine(this, p, port, net.antibs.client.engine.OlcrtcEngine.dnsFor(dnsKey))
-        engine.onExit = exit@{ msg ->
-            if (!isCurrent(gen)) return@exit
-            if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                VpnState.log(msg)
-                VpnState.set(VpnStatus(ConnState.ERROR, serverName = name, message = msg))
-                stopAll(); stopSelf()
-            }
-        }
+        engine.onExit = { msg -> handleEngineExit(gen, msg) }
         net.antibs.client.engine.OlcrtcEngine.register(engine)
         engine.start()
         if (!isCurrent(gen)) engine.stop()
@@ -400,28 +576,14 @@ class AntiBSVpnService : VpnService() {
         if (p.protocol == net.antibs.client.data.PacketVpnConfig.SSTP || p.protocol == net.antibs.client.data.PacketVpnConfig.ZEROTIER) {
             // 2.0.1: SSTP / ZeroTier in-process → libvpnstack.so «pkt» SOCKS [port]
             val pe = net.antibs.client.engine.PacketVpnEngine(this, p, port)
-            pe.onExit = exit@{ msg ->
-                if (!isCurrent(gen)) return@exit
-                if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                    VpnState.log(msg)
-                    VpnState.set(VpnStatus(ConnState.ERROR, serverName = name, message = msg))
-                    stopAll(); stopSelf()
-                }
-            }
+            pe.onExit = { msg -> handleEngineExit(gen, msg) }
             net.antibs.client.engine.PacketVpnEngine.register(pe)
             pe.start(if (p.protocol == net.antibs.client.data.PacketVpnConfig.ZEROTIER) 90_000 else 60_000)
             if (!isCurrent(gen)) pe.stop()
             return
         }
         val engine = net.antibs.client.engine.ClassicVpnEngine(this, p, port)
-        engine.onExit = exit@{ msg ->
-            if (!isCurrent(gen)) return@exit
-            if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                VpnState.log(msg)
-                VpnState.set(VpnStatus(ConnState.ERROR, serverName = name, message = msg))
-                stopAll(); stopSelf()
-            }
-        }
+        engine.onExit = { msg -> handleEngineExit(gen, msg) }
         net.antibs.client.engine.ClassicVpnEngine.register(engine)
         engine.start()
         if (!isCurrent(gen)) engine.stop()
@@ -431,14 +593,7 @@ class AntiBSVpnService : VpnService() {
         if (!isCurrent(gen)) return
         MihomoEngine.current?.stop()
         val engine = MihomoEngine(this, config, ports)
-        engine.onExit = exit@{ msg ->
-            if (!isCurrent(gen)) return@exit
-            if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                VpnState.log(msg)
-                VpnState.set(VpnStatus(ConnState.ERROR, serverName = name, message = msg))
-                stopAll(); stopSelf()
-            }
-        }
+        engine.onExit = { msg -> handleEngineExit(gen, msg) }
         MihomoEngine.current = engine
         engine.start()
         if (!isCurrent(gen)) { engine.stop(); MihomoEngine.current = null; return }
@@ -448,14 +603,7 @@ class AntiBSVpnService : VpnService() {
         if (!isCurrent(gen)) return
         SingBoxEngine.current?.stop()
         val engine = SingBoxEngine(this, config, ports)
-        engine.onExit = exit@{ msg ->
-            if (!isCurrent(gen)) return@exit
-            if (running || VpnState.status.value.state == ConnState.CONNECTING) {
-                VpnState.log(msg)
-                VpnState.set(VpnStatus(ConnState.ERROR, serverName = name, message = msg))
-                stopAll(); stopSelf()
-            }
-        }
+        engine.onExit = { msg -> handleEngineExit(gen, msg) }
         SingBoxEngine.current = engine
         engine.start()
         if (!isCurrent(gen)) { engine.stop(); SingBoxEngine.current = null; return }
@@ -553,12 +701,15 @@ class AntiBSVpnService : VpnService() {
             if (!TProxyService.TProxyStartService(cfg.absolutePath, pfd.fd)) throw IllegalStateException("hev-socks5-tunnel не запустился")
         }
         val stale = synchronized(sessionGate) {
-            if (gen != session || watchdog?.established() == false) true else {
+            if (!wanted || destroyed || gen != session || watchdog?.established() == false) true else {
                 running = true
                 false
             }
         }
         if (stale) { stopAll(); return }
+        connecting = false
+        waitingMessage = ""
+        nextProbeAt = now() + AutoReconnectPolicy.PROBE_PERIOD_MS
         startForegroundCompat("Подключено: $name")
         VpnState.set(VpnStatus(ConnState.CONNECTED, serverName = name, protocol = protocol, since = System.currentTimeMillis(), message = "Подключено"))
         VpnState.log("подключено")
@@ -809,22 +960,28 @@ class AntiBSVpnService : VpnService() {
         QwdttEngine.current?.stop(); QwdttEngine.current = null
     }
 
-    private fun disconnect() {
-        if (!running && VpnState.status.value.state == ConnState.DISCONNECTED) return
-        val gen = bumpSession()
+    private fun disconnect(gen: Int, message: String = "") {
+        if (generation() != gen || wanted) return
+        val id = latestStartId
+        connecting = false
+        policy.stop()
+        targetId = null
         VpnState.update { it.copy(state = ConnState.DISCONNECTING) }
         stopAll()
-        if (!isCurrent(gen)) return
-        VpnState.set(VpnStatus(ConnState.DISCONNECTED))
+        if (generation() != gen || wanted) return
+        VpnState.set(VpnStatus(ConnState.DISCONNECTED, message = message))
         VpnState.log("отключено")
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-        VpnTileService.refresh(this)
+        releaseStopped(gen, id)
     }
 
     companion object {
         const val ACTION_CONNECT = "net.antibs.client.CONNECT"
         const val ACTION_DISCONNECT = "net.antibs.client.DISCONNECT"
+        // Native engine singletons are process-wide; serializing across service instances prevents late cleanup
+        // from an old service destroying a newly started VPN.
+        private val control = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "vpn-control").apply { isDaemon = true } }
+        private val probeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val probes = Executors.newSingleThreadExecutor { r -> Thread(r, "vpn-health").apply { isDaemon = true } }
         private const val CHANNEL = "antibs_vpn"
         private const val NOTIF_ID = 1
 

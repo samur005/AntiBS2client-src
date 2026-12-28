@@ -817,6 +817,9 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     active = connected || vpn.state == ConnState.CONNECTING, connected = connected,
                     vpnFails = vpnFails, directFails = directFails, netValidated = netOk)
                 val healthText = net.antibs.client.engine.NetMonitor.healthText(health)
+                val recoveryText = vpn.message.takeIf {
+                    vpn.state == ConnState.CONNECTING && (it == "Ожидание сети…" || it == "Автопереподключение…")
+                }
                 run {
                     // 1.0.31: the host line always stays; only the speeds/graphs section shows as soon as the VPN
                     // connects (or is connecting) and hides 5 s after it goes off (reconnect within 5 s cancels).
@@ -854,7 +857,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                         directBusy = directBusy,
                         onPingDirect = { vm.pingDirect() },
                         haptics = st.adv.haptics,
-                        status = healthText ?: when (vpn.state) {
+                        status = recoveryText ?: healthText ?: when (vpn.state) {
                             ConnState.CONNECTED -> "Подключено"
                             ConnState.CONNECTING -> "Подключение…"
                             ConnState.DISCONNECTING -> "Отключение…"
@@ -862,7 +865,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                             else -> "Не подключено"
                         },
                         statusColor = when {
-                            healthText != null || vpn.state == ConnState.ERROR -> AntiBSColors.Err
+                            (healthText != null && recoveryText == null) || vpn.state == ConnState.ERROR -> AntiBSColors.Err
                             vpn.state == ConnState.CONNECTED -> AntiBSColors.Ok
                             else -> Color.Unspecified
                         },

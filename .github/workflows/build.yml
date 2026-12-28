@@ -48,6 +48,10 @@ jobs:
           done
           echo "Fetched $(find android/zerotier/src/main/java/com/zerotier/sdk -name '*.java' | wc -l) Java files"
 
+      - name: Test automatic reconnection
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --tests 'net.antibs.client.engine.AutoReconnectPolicyTest' --tests 'net.antibs.client.data.AutoReconnectSettingsTest' --no-daemon
+
       - name: Build release APK
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
