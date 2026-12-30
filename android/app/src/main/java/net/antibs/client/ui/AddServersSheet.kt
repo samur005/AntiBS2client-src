@@ -96,7 +96,7 @@ fun AddServersSheet(
     val importScope = androidx.compose.runtime.rememberCoroutineScope()
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
-    val isTvSheet = LocalIsTv.current
+    val isTvSheet = LocalIsTv.current || LocalIsWide.current
 
     val fileLauncher = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importScope.launch {
@@ -123,6 +123,7 @@ fun AddServersSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
+        sheetMaxWidth = WideLayout.MAX_DIALOG_DP.dp,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(

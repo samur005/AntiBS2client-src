@@ -28,12 +28,14 @@ class VkAuthActivity : ComponentActivity() {
     private var attempt = 0
     private var handledErrorOnAttempt = -1
     private lateinit var startState: String
-    private lateinit var web: WebView
+    private var webView: WebView? = null
+    private val web: WebView get() = webView!!
     private val handler = Handler(Looper.getMainLooper())
     private val watch = object : Runnable {
         override fun run() {
+            val w = webView ?: return
             if (done || isDestroyed) return
-            inspect(web.url)
+            inspect(w.url)
             web.evaluateJavascript("(function(){try{return document.body?document.body.innerText:'';}catch(e){return '';}})()") { text ->
                 if (VkOAuth.isUnknownMethodError(unescapeJs(text))) retryAfterUnknownMethod()
             }
@@ -46,9 +48,20 @@ class VkAuthActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         title = "Вход в ВКонтакте"
         startState = java.util.UUID.randomUUID().toString()
-        web = WebView(this)
+        val created = try {
+            WebView(this)
+        } catch (_: Throwable) {
+            net.antibs.client.ui.DeviceCompat.showWebViewMissingUi(this, "ВКонтакте")
+            return
+        }
+        webView = created
         applySettings(attempt)
-        val cm = CookieManager.getInstance()
+        val cm = try {
+            CookieManager.getInstance()
+        } catch (_: Throwable) {
+            net.antibs.client.ui.DeviceCompat.showWebViewMissingUi(this, "ВКонтакте")
+            return
+        }
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
@@ -97,6 +110,8 @@ class VkAuthActivity : ComponentActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(watch)
+        webView?.destroy()
+        webView = null
         super.onDestroy()
     }
 

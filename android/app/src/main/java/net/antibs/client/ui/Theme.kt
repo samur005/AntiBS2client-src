@@ -232,10 +232,19 @@ fun AntiBSTheme(
             androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = APP_LINE_HEIGHT),
         ) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
-            val tv = remember(ctx) { TvMode.isTv(ctx) } || TvMode.isTvConfig(androidx.compose.ui.platform.LocalConfiguration.current)
-            CompositionLocalProvider(LocalIsTv provides tv) {
+            val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val tv = remember(ctx) { TvMode.isTv(ctx) } || TvMode.isTvConfig(cfg)
+            val widthClass = WideLayout.widthClass(cfg.screenWidthDp)
+            val wide = WideLayout.useRail(cfg.screenWidthDp, tv)
+            val twoPaneSettings = WideLayout.useTwoPaneSettings(cfg.screenWidthDp, tv)
+            CompositionLocalProvider(
+                LocalIsTv provides tv,
+                LocalWindowWidthClass provides widthClass,
+                LocalIsWide provides wide,
+                LocalTwoPaneSettings provides twoPaneSettings,
+            ) {
                 AdaptiveUi(scheme.background, fontScalePct) {
-                    if (tv) TvFocusOverlay(ssColors(style).accent, content) else content()
+                    if (tv || wide) TvFocusOverlay(ssColors(style).accent, content) else content()
                 }
             }
         }
@@ -291,7 +300,8 @@ private fun AdaptiveUi(bg: Color, fontScalePct: Int = UiScale.FONT_PCT_DEFAULT, 
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val d = androidx.compose.ui.platform.LocalDensity.current
     val tv = LocalIsTv.current
-    val k = if (tv) TvMode.scale(cfg.screenWidthDp, cfg.screenHeightDp) else UiScale.scale(cfg.screenWidthDp, cfg.screenHeightDp)
+    val wide = LocalIsWide.current
+    val k = WideLayout.adaptiveScale(cfg.screenWidthDp, cfg.screenHeightDp, tv)
     val scaled = androidx.compose.ui.unit.Density(d.density * k, UiScale.fontScale(d.fontScale, fontScalePct))
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled, LocalUiScale provides k) {
         androidx.compose.foundation.layout.Box(
@@ -299,8 +309,9 @@ private fun AdaptiveUi(bg: Color, fontScalePct: Int = UiScale.FONT_PCT_DEFAULT, 
             contentAlignment = androidx.compose.ui.Alignment.TopCenter,
         ) {
             androidx.compose.foundation.layout.Box(
-                // TV: full width (two-pane Home); single-column pages cap themselves (TvMode.TV_COLUMN_DP)
-                if (tv) androidx.compose.ui.Modifier.fillMaxSize() else androidx.compose.ui.Modifier.widthIn(max = (UiScale.MAX_CONTENT_DP / k).dp).fillMaxSize(),
+                // Wide / TV: full width (side rail + two-pane Home/Settings); single-column pages cap themselves (720 dp).
+                // Compact phones (< 600 dp): unchanged centred column capped at UiScale.MAX_CONTENT_DP.
+                if (wide) androidx.compose.ui.Modifier.fillMaxSize() else androidx.compose.ui.Modifier.widthIn(max = (UiScale.MAX_CONTENT_DP / k).dp).fillMaxSize(),
             ) { content() }
         }
     }

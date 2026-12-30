@@ -179,6 +179,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
@@ -254,6 +255,19 @@ private fun parentOf(p: Page): Page = when (p) {
     else -> Page.Settings
 }
 
+private fun Page.isSettingsArea(): Boolean = when (this) {
+    Page.Main, Page.LanSend, Page.LanRecv, Page.NetTools, Page.SpeedTest -> false
+    else -> true
+}
+
+private fun Page.isTwoPaneRootDetail(): Boolean = when (this) {
+    Page.Settings, Page.Vpn, Page.Interface, Page.SetCores, Page.SetNet, Page.SetSubAuto,
+    Page.Routing, Page.Logs, Page.PerApp, Page.Fragment, Page.Noise, Page.Mux, Page.Inbounds,
+    Page.Excluded, Page.Subs, Page.Ping, Page.Seasonal, Page.SubRemain, Page.Schedule,
+    Page.Protocols, Page.Hwid, Page.NetScan -> true
+    else -> false
+}
+
 @Composable
 fun AppRoot(vm: AppViewModel) {
     val ui by vm.ui.collectAsState()
@@ -299,8 +313,19 @@ fun AppRoot(vm: AppViewModel) {
             TvHooks.receiveFromPhone = { _ -> backTo = pageName; pageName = Page.LanRecv.name }
             onDispose { TvHooks.receiveFromPhone = null }
         }
-        fun open(p: Page) { backTo = pageName; pageName = p.name }
+        val twoPaneSettings = LocalTwoPaneSettings.current
+        var wideSettingsDetail by rememberSaveable { mutableStateOf(Page.Interface.name) }
+        fun open(p: Page) {
+            if (p.isSettingsArea() && p != Page.Settings) wideSettingsDetail = p.name
+            backTo = pageName
+            pageName = p.name
+        }
         fun back() {
+            if (twoPaneSettings && page.isSettingsArea() && page.isTwoPaneRootDetail()) {
+                backTo = null
+                pageName = Page.Main.name
+                return
+            }
             val target = backTo?.let { Page.valueOf(it) }?.takeIf { it != page && (it in hubPages || parentOf(page) == it) } ?: parentOf(page)
             backTo = null
             pageName = target.name
@@ -315,29 +340,53 @@ fun AppRoot(vm: AppViewModel) {
                 Page.Main -> MainScreen(vm, ui, onOpenSettings = { open(Page.Settings) }, onOpenSpeedTest = { open(Page.SpeedTest) }, onOpenNet = { open(Page.NetTools) },
                     onLanSend = { id -> lanSendServerId = null; lanSendSub = id; open(Page.LanSend) },
                     onLanSendServer = { id -> lanSendSub = null; lanSendServerId = id; open(Page.LanSend) })
-                Page.LanSend -> LanSendPage(vm, lanSendSub, onBack = { back() }, serverId = lanSendServerId)
-                Page.LanRecv -> LanRecvPage(vm, onBack = { back() })
-                Page.NetTools -> NetToolsPage(vm, onBack = { back() })
-                Page.SpeedTest -> SpeedTestPage(vm, onBack = { back() })
-                Page.Settings, Page.Vpn, Page.Interface, Page.SetCores, Page.SetNet, Page.SetSubAuto ->
-                    CompositionLocalProvider(LocalSettingsFlash provides settingsFlash) {
-                        SettingsHome(
-                            vm, ui,
-                            onBack = { back() },
-                            open = { open(Page.valueOf(it)) },
-                            section = page.name,
-                            onSearchNavigate = { entry ->
-                                expandSettingsCard(entry.card, mainHub = entry.section == "Settings")
-                                settingsFlash = SettingsFlash(entry.itemId, System.nanoTime())
-                                open(Page.valueOf(entry.section))
-                            },
-                        )
+                Page.LanSend -> TvColumn(LocalIsWide.current) { LanSendPage(vm, lanSendSub, onBack = { back() }, serverId = lanSendServerId) }
+                Page.LanRecv -> TvColumn(LocalIsWide.current) { LanRecvPage(vm, onBack = { back() }) }
+                Page.NetTools -> TvColumn(LocalIsWide.current) { NetToolsPage(vm, onBack = { back() }) }
+                Page.SpeedTest -> TvColumn(LocalIsWide.current) { SpeedTestPage(vm, onBack = { back() }) }
+                else -> {
+                    val onSearchNav: (SettingsSearchEntry) -> Unit = { entry ->
+                        expandSettingsCard(entry.card, mainHub = entry.section == "Settings")
+                        settingsFlash = SettingsFlash(entry.itemId, System.nanoTime())
+                        open(Page.valueOf(entry.section))
                     }
-                Page.Routing -> RoutingListPage(vm, st, onOpenProfile = { routingId = it; open(Page.RoutingEdit) }, onBack = { back() }, onOpenPage = { open(Page.valueOf(it)) })
-                Page.Logs -> LogsTab(vm, onBack = { back() })
-                Page.RoutingEdit -> RoutingEditPage(vm, st, routingId ?: "", onBack = { pageName = Page.Routing.name })
-                else -> CompositionLocalProvider(LocalSettingsFlash provides settingsFlash) {
-                    SettingsDetail(page, vm, ui, onBack = { back() }, onOpen = { open(it) })
+                    @Composable
+                    fun RenderSettingsPage(target: Page, onDetailBack: () -> Unit) {
+                        when (target) {
+                            Page.Settings, Page.Vpn, Page.Interface, Page.SetCores, Page.SetNet, Page.SetSubAuto ->
+                                SettingsHome(vm, ui, onBack = onDetailBack, open = { open(Page.valueOf(it)) }, section = target.name, onSearchNavigate = onSearchNav)
+                            Page.Routing -> RoutingListPage(vm, st, onOpenProfile = { routingId = it; open(Page.RoutingEdit) }, onBack = onDetailBack, onOpenPage = { open(Page.valueOf(it)) })
+                            Page.Logs -> LogsTab(vm, onBack = onDetailBack)
+                            Page.RoutingEdit -> RoutingEditPage(vm, st, routingId ?: "", onBack = { pageName = Page.Routing.name })
+                            else -> SettingsDetail(target, vm, ui, onBack = onDetailBack, onOpen = { open(it) })
+                        }
+                    }
+                    CompositionLocalProvider(LocalSettingsFlash provides settingsFlash) {
+                        if (twoPaneSettings && page.isSettingsArea()) {
+                            val activeDetail = if (page == Page.Settings) runCatching { Page.valueOf(wideSettingsDetail) }.getOrDefault(Page.Interface) else page
+                            Row(Modifier.fillMaxSize()) {
+                                Box(Modifier.widthIn(min = 300.dp, max = 380.dp).weight(0.38f).fillMaxHeight()) {
+                                    SettingsHome(
+                                        vm, ui,
+                                        onBack = { backTo = null; pageName = Page.Main.name },
+                                        open = { open(Page.valueOf(it)) },
+                                        section = "Settings",
+                                        onSearchNavigate = onSearchNav,
+                                    )
+                                }
+                                Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
+                                Box(Modifier.weight(0.62f).fillMaxHeight()) {
+                                    CompositionLocalProvider(LocalInTwoPaneDetail provides activeDetail.isTwoPaneRootDetail()) {
+                                        TvColumn(true) {
+                                            RenderSettingsPage(activeDetail, onDetailBack = { back() })
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            RenderSettingsPage(page, onDetailBack = { back() })
+                        }
+                    }
                 }
             }
             }
@@ -476,12 +525,21 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
         runCatching {
             val prep = VpnService.prepare(ctx)
             if (prep != null) {
+                if (prep.resolveActivity(ctx.packageManager) == null) {
+                    vm.message(DeviceCompat.vpnConsentUnavailableMessage())
+                    return
+                }
                 permissionPending = true
                 launcher.launch(prep)
             } else AntiBSVpnService.connect(ctx)
         }.onFailure {
             permissionPending = false
-            vm.message("Система не показала запрос VPN: ${it.message ?: it.javaClass.simpleName}")
+            val msg = if (it is android.content.ActivityNotFoundException || it is SecurityException) {
+                DeviceCompat.vpnConsentUnavailableMessage(it.message)
+            } else {
+                "Система не показала запрос VPN: ${it.message ?: it.javaClass.simpleName}"
+            }
+            vm.message(msg)
         }
     }
     fun toggle() {
@@ -579,6 +637,14 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
     }.takeIf { it.isNotEmpty() }?.let { Brush.verticalGradient(if (it.size == 1) it + it else it) }
     val bg = profileBackground ?: ssBackground(sStyle)
     val isTv = LocalIsTv.current
+    val isWide = LocalIsWide.current
+    val powerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(isTv, tab) {
+        if (isTv && tab == MainTab.Home) {
+            delay(120)
+            runCatching { powerFocus.requestFocus() }
+        }
+    }
     // 2.0.32: «Главная» = banner + power + URL test + the subscriptions/servers list (map/globe and the «Серверы» tab removed)
     val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
     val homeScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -603,7 +669,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
     val vDrag = remember { VReorderState() }
     val dragHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(Modifier.fillMaxSize()) {
-    if (isTv) MainSideRail(tab, onSelect = { tabName = it.name })
+    if (isWide) MainSideRail(tab, onSelect = { tabName = it.name })
     Column(Modifier.weight(1f).fillMaxHeight().then(if (bg != null && tab == MainTab.Home) Modifier.background(bg) else Modifier).windowInsetsPadding(WindowInsets.statusBars)) {
         if (tab == MainTab.Home || tab == MainTab.Shop) TopBar(
             theme = ui.theme,
@@ -625,10 +691,10 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
             label = "main-tab",
         ) { shown ->
         when (shown) {
-        MainTab.Shop -> TvColumn(isTv) { ShopScreen(vm, onOpenServers = { tabName = MainTab.Home.name }) }
+        MainTab.Shop -> TvColumn(isWide) { ShopScreen(vm, onOpenServers = { tabName = MainTab.Home.name }) }
         // 2.0.32: «Тест скорости» and «Сеть» became bottom-bar tabs; 2.0.41: speed tab is «Сессия»
-        MainTab.Speed -> CompositionLocalProvider(LocalInTabs provides true) { TvColumn(isTv) { SpeedTestPage(vm, onBack = { tabName = MainTab.Home.name }) } }
-        MainTab.Net -> CompositionLocalProvider(LocalInTabs provides true) { TvColumn(isTv) { NetToolsPage(vm, onBack = { tabName = MainTab.Home.name }) } }
+        MainTab.Speed -> CompositionLocalProvider(LocalInTabs provides true) { TvColumn(isWide) { SpeedTestPage(vm, onBack = { tabName = MainTab.Home.name }) } }
+        MainTab.Net -> CompositionLocalProvider(LocalInTabs provides true) { TvColumn(isWide) { NetToolsPage(vm, onBack = { tabName = MainTab.Home.name }) } }
         MainTab.Home -> {
                 val homeOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
                 DisposableEffect(homeOwner) {
@@ -888,7 +954,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                 }
                 // 2.0.33: banner → URL test (if enabled) → power button → status / error
                 urlTest()
-                if (!isTv && !st.adv.homeUrlTest) Spacer(Modifier.height(BANNER_TRIM))
+                if (!isWide && !st.adv.homeUrlTest) Spacer(Modifier.height(BANNER_TRIM))
                 PowerToggle(
                     state = vpn.state,
                     since = vpn.since,
@@ -897,6 +963,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     haptics = st.adv.haptics,
                     prefs = st.adv.powerButton,
                     subscriptionColor = profileColors?.button?.let { Color(it).compositeOver(baseColor) },
+                    modifier = Modifier.focusRequester(powerFocus),
                 )
                 val engineDetail by net.antibs.client.engine.VpnState.detail.collectAsState()
                 if (vpn.state != ConnState.ERROR && vpn.state != ConnState.DISCONNECTED) engineDetail?.let { d ->
@@ -1014,7 +1081,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                     val tight = viewportH < 560.dp
                     val listMin = 160.dp
                     val maxPinned = (viewportH - listMin).coerceAtLeast(viewportH * 0.5f)
-                    if (!isTv) {
+                    if (!isWide) {
                         Column(Modifier.fillMaxSize()) {
                             val headerMod = if (tight) Modifier.fillMaxWidth().heightIn(max = maxPinned).verticalScroll(rememberScrollState())
                             else Modifier.fillMaxWidth()
@@ -1035,11 +1102,13 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
                             }
                         }
                     } else {
-                        // TV: left = banner + URL test + power (already its own column), right = pinned chips + scrolling list
+                        // Wide / TV: left = banner + URL test + power (capped card width), right = pinned chips + scrolling list
                         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(Modifier.weight(0.44f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Spacer(Modifier.height(6.dp))
-                                homeTop()
+                            Box(Modifier.weight(0.44f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                                Column(Modifier.widthIn(max = WideLayout.MAX_CARD_DP.dp).fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Spacer(Modifier.height(6.dp))
+                                    homeTop()
+                                }
                             }
                             Column(Modifier.weight(0.56f).fillMaxHeight()) {
                                 val headMod = if (tight) Modifier.fillMaxWidth().heightIn(max = viewportH * 0.45f).verticalScroll(rememberScrollState())
@@ -1061,7 +1130,7 @@ private fun MainScreen(vm: AppViewModel, ui: UiSettings, onOpenSettings: () -> U
         }
         }
         }
-        if (!isTv) MainBottomBar(tab, onSelect = { tabName = it.name })
+        if (!isWide) MainBottomBar(tab, onSelect = { tabName = it.name })
     }
     }
     if (showAdd) AddServersSheet(vm = vm, servers = st.servers, onDismiss = { showAdd = false })
@@ -1982,7 +2051,7 @@ internal fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
  * Session timer on the right.
  */
 @Composable
-internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false, onClick: () -> Unit, haptics: Boolean = true, prefs: net.antibs.client.data.PowerButtonStyle = net.antibs.client.data.PowerButtonStyle(), preview: Boolean = false, subscriptionColor: Color? = null) {
+internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false, onClick: () -> Unit, haptics: Boolean = true, prefs: net.antibs.client.data.PowerButtonStyle = net.antibs.client.data.PowerButtonStyle(), preview: Boolean = false, subscriptionColor: Color? = null, modifier: Modifier = Modifier) {
     val style = LocalAppStyle.current
     val c = ssColors(style)
     val shape = RoundedCornerShape(16.dp)
@@ -2046,7 +2115,7 @@ internal fun PowerToggle(state: ConnState, since: Long, problem: Boolean = false
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier
+            modifier
                 .weight(1f)
                 .height(48.dp)
                 .clip(shape)
@@ -2242,13 +2311,14 @@ private fun SubsSettings(vm: AppViewModel, onBack: () -> Unit) {
 @Composable
 internal fun SettingsScaffold(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     val inTabs = LocalInTabs.current
+    val hideBack = inTabs || LocalInTwoPaneDetail.current
     val base = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)
     Column(if (inTabs) base else base.navigationBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
-            if (inTabs) Spacer(Modifier.width(16.dp))
+            if (hideBack) Spacer(Modifier.width(16.dp))
             else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = MaterialTheme.colorScheme.onBackground) }
             Text(title, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).padding(vertical = if (inTabs) 12.dp else 0.dp))
+                modifier = Modifier.weight(1f).padding(vertical = if (hideBack) 12.dp else 0.dp))
             actions()
         }
         // 2.2.0: tighter lines in settings hints / descriptions. Text that only sets fontSize kept the theme's
@@ -2823,7 +2893,11 @@ internal fun MainSideRail(tab: MainTab, onSelect: (MainTab) -> Unit) {
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxHeight().clip(RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)),
     ) {
-        Spacer(Modifier.weight(1f))
+        Column(
+            Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         MainTab.entries.forEach { t ->
             val sel = t == tab
             androidx.compose.material3.NavigationRailItem(
@@ -2848,10 +2922,10 @@ internal fun MainSideRail(tab: MainTab, onSelect: (MainTab) -> Unit) {
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-                modifier = Modifier.padding(vertical = 6.dp),
+                modifier = Modifier.padding(vertical = 4.dp),
             )
         }
-        Spacer(Modifier.weight(1f))
+        }
     }
 }
 

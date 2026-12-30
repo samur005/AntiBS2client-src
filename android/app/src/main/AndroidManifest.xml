@@ -217,7 +217,6 @@
         <activity
             android:name=".ui.QrScanActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
             android:theme="@style/Theme.AntiBS.Scanner"/>
         <activity android:name=".vk.CaptchaActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light" android:label="VK captcha"/>
         <activity android:name=".vk.VkAuthActivity" android:exported="false" android:theme="@style/Theme.AntiBS" android:label="VK"/>

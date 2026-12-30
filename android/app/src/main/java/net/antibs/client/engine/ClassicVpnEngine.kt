@@ -137,6 +137,8 @@ class ClassicVpnEngine(private val ctx: Context, private val profile: XrayProfil
             val dir = File(ctx.noBackupFilesDir, "vpn").apply { mkdirs() }
             val cfg = File(dir, "cfg-$port-$n.json")
             val json = if (p.protocol == OpenVpnConfig.PROTOCOL) {
+                val ovpnBin = File(lib, "libopenvpn.so")
+                if (!ovpnBin.exists()) throw IllegalStateException(net.antibs.client.ui.DeviceCompat.unsupportedProtocolOnAbiMessage("OpenVPN"))
                 val text = p.extra ?: throw IllegalStateException("OpenVPN: пустой конфиг")
                 val s = OpenVpnConfig.summary(text)
                 if (s.errors.isNotEmpty()) throw IllegalStateException("OpenVPN: " + s.errors.first())
@@ -149,6 +151,8 @@ class ClassicVpnEngine(private val ctx: Context, private val profile: XrayProfil
                     put("otp", p.olc?.get("otp").orEmpty())
                 }
             } else {
+                val ocBin = File(lib, "libopenconnect.so")
+                if (!ocBin.exists()) throw IllegalStateException(net.antibs.client.ui.DeviceCompat.unsupportedProtocolOnAbiMessage("OpenConnect"))
                 val o = p.olc.orEmpty()
                 buildJsonObject {
                     put("mode", mode); put("port", port); put("url", url); put("timeout_ms", timeoutMs)

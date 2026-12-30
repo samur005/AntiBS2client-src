@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val targetAbis = listOf("arm64-v8a", "x86_64")
+val targetAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
 // Signing: secrets are NOT in the repo. Read from keystore.properties (gitignored) or env vars:
 //   ANTIBS_STORE_FILE, ANTIBS_STORE_PASSWORD, ANTIBS_KEY_ALIAS, ANTIBS_KEY_PASSWORD
@@ -28,8 +28,8 @@ android {
         applicationId = "fun.antibs.client"
         minSdk = 26
         targetSdk = 36
-        versionCode = 154
-        versionName = "2.3.36"
+        versionCode = 155
+        versionName = "2.3.37"
         ndk { abiFilters += targetAbis }
         vectorDrawables { useSupportLibrary = true }
         buildConfigField("String", "XRAY_VERSION", "\"26.11.9\"")

@@ -151,8 +151,8 @@ internal fun QwdttAccountRows(vm: AppViewModel, st: AppState) {
                 Row {
                     TextButton(onClick = {
                         MaxAccountStore.get(ctx).clear()
-                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                        android.webkit.WebStorage.getInstance().deleteAllData()
+                        runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+                        runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
                         relayTick.intValue++; dialog = null; vm.message("Выход из MAX выполнен")
                     }) { Text("Выйти") }
                     TextButton(onClick = { dialog = null }) { Text("Закрыть") }

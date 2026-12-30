@@ -147,15 +147,22 @@ class MaxAuthActivity : ComponentActivity() {
         header.addView(btnRow)
         root.addView(header, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        val wv = WebView(this).apply {
+        val wv = try {
+            WebView(this)
+        } catch (_: Throwable) {
+            net.antibs.client.ui.DeviceCompat.showWebViewMissingUi(this, "MAX")
+            return
+        }.apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            runCatching {
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            }
             setBackgroundColor(android.graphics.Color.WHITE)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {

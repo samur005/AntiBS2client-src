@@ -38,7 +38,13 @@ class SingBoxEngine(private val ctx: Context, private val config: String, privat
         thread(name = "sing-box-log", isDaemon = true) { readLoop(p) }
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (!p.isAlive) throw IllegalStateException("sing-box: ${lastError() ?: "процесс завершился (код ${p.exitValue()})"}")
+            if (!p.isAlive) {
+                val err = lastError()
+                if (net.antibs.client.ui.DeviceCompat.isNaiveUnsupportedError(err)) {
+                    throw IllegalStateException(net.antibs.client.ui.DeviceCompat.unsupportedProtocolOnAbiMessage("Протокол Naive"))
+                }
+                throw IllegalStateException("sing-box: ${err ?: "процесс завершился (код ${p.exitValue()})"}")
+            }
             if (ports.all { portOpen(it) }) {
                 VpnState.log("[sing-box] готов")
                 return

@@ -59,7 +59,7 @@ internal fun LanRecvPage(vm: AppViewModel, onBack: () -> Unit) = LanRecvContent(
 @Composable
 internal fun LanRecvContent(onReceive: (List<kotlinx.serialization.json.JsonObject>) -> Int, onBack: () -> Unit, preview: LanTransfer.RecvState? = null) {
     val ctx = LocalContext.current
-    val isTv = LocalIsTv.current
+    val isTv = LocalIsTv.current || LocalIsWide.current
     if (preview == null) DisposableEffect(Unit) {
         LanTransfer.startReceiver(ctx, onReceive)
         onDispose { LanTransfer.stop() }
