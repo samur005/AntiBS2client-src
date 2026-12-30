@@ -69,4 +69,11 @@ class UpdateLogicTest {
         assertEquals("AntiBS2client-1.0.20-arm64-v8a.apk", UpdateLogic.pickApk(r, listOf("arm64-v8a"))!!.name)
         assertEquals("AntiBS2client-1.0.20-universal.apk", UpdateLogic.pickApk(r, listOf("armeabi-v7a"))!!.name)
     }
+    @Test fun release2337SelectsDedicatedApkForEveryAbi() {
+        val names = listOf("arm64-v8a", "armeabi-v7a", "universal", "x86_64").map { "AntiBS2client-2.3.37-$it.apk" }
+        val r = UpdateLogic.Release("v2.3.37", "2.3.37", "", "", names.map { UpdateLogic.Asset(it, "https://example.com/$it", 1) })
+        assertEquals("AntiBS2client-2.3.37-armeabi-v7a.apk", UpdateLogic.pickApk(r, listOf("armeabi-v7a", "armeabi"))!!.name)
+        assertEquals("AntiBS2client-2.3.37-arm64-v8a.apk", UpdateLogic.pickApk(r, listOf("arm64-v8a", "armeabi-v7a"))!!.name)
+        assertEquals("AntiBS2client-2.3.37-x86_64.apk", UpdateLogic.pickApk(r, listOf("x86_64", "x86"))!!.name)
+    }
 }

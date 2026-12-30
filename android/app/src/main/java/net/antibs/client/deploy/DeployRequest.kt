@@ -4,9 +4,6 @@ data class DeployRequest(
     val kind: DeployKind,
     val auth: SshAuth,
     val sudoPassword: String? = null,
-    val ports: DeployCatalog.Ports = DeployCatalog.Ports(),
-    val dns: String = "1.1.1.1,1.0.0.1",
-    val adminId: String = "",
     val panelMode: String = "combined", // panel | node | combined
     val trustFingerprint: String? = null,
 )

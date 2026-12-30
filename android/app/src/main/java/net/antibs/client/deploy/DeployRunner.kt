@@ -36,8 +36,6 @@ class DeployRunner(
             session = sess
             onLog("SSH: соединение установлено")
             val result = when (req.kind) {
-                DeployKind.Qwdtt -> deployQwdtt(sess, req)
-                DeployKind.WdttPlus -> deployWdttPlus(sess, req)
                 DeployKind.WdttPanel -> deployPanel(sess, req)
             }
             return result
@@ -76,66 +74,9 @@ class DeployRunner(
         return DeployDownload.download(art, cacheFile(name)) { _, _ -> checkCancel() }
     }
 
-    private fun requireSuccess(kind: DeployKind, code: Int, out: String) {
-        val markers = DeployCatalog.successMarkers(kind)
-        val ok = markers.isEmpty() || markers.any { out.contains(it) }
-        if (code != 0 && !ok) error(trimOutput(out).ifBlank { "Код выхода $code" })
-        if (markers.isNotEmpty() && !ok) error("Установщик не вернул признак успешного завершения")
-    }
-
     private fun extractLink(out: String): String {
         val m = Regex("""(?:qwdtt|wdttplus)://[^\s"']+""", RegexOption.IGNORE_CASE).find(out)
         return m?.value.orEmpty()
-    }
-
-    private fun deployQwdtt(sess: Session, req: DeployRequest): DeployResult {
-        onStep(20, "Проверка архитектуры сервера")
-        val (unameCode, uname) = exec(sess, "uname -m", 30_000, req.sudoPassword)
-        if (unameCode != 0 || !uname.contains("x86_64")) error("qWDTT-сервер поддерживается только на x86_64 (сейчас: ${uname.trim().ifBlank { "неизвестно" }})")
-        val apk = download(DeployCatalog.qwdttApk, "qwdtt.apk")
-        val script = DeployDownload.zipEntry(apk, "assets/deploy.sh")
-        val binary = DeployDownload.zipEntry(apk, "assets/server")
-        if (DeployDownload.unsafeLegacyWgServer(binary)) error("Бинарник сервера похож на устаревший (wg0 /etc/wireguard без wdtt0)")
-        onStep(40, "Загрузка файлов на VPS")
-        ssh.sftpPut(sess, script, "/tmp/antibs-qwdtt-deploy.sh", "0700")
-        ssh.sftpPut(sess, binary, "/tmp/wdtt-server", "0700")
-        // Generate and upload required tokens
-        val adminToken = java.util.UUID.randomUUID().toString().replace("-", "")
-        val mainPassword = java.util.UUID.randomUUID().toString().replace("-", "")
-        ssh.sftpPut(sess, adminToken.toByteArray(), "/tmp/wdtt-admin.token", "0600")
-        ssh.sftpPut(sess, mainPassword.toByteArray(), "/tmp/wdtt-main.password", "0600")
-        val env = buildString {
-            append("env WDTT_PEER_PORT=${req.ports.peer} WDTT_WG_PORT=${req.ports.wg} ")
-            append("WDTT_LOCAL_PORT=${req.ports.local} WDTT_ADMIN_PORT=${req.ports.extra} ")
-            append("WDTT_DNS=${SshClient.shellQuote(req.dns)}")
-            if (req.adminId.isNotBlank()) append(" ADMIN_ID=${SshClient.shellQuote(req.adminId)}")
-        }
-        onStep(60, "Запуск официального install-скрипта")
-        val (code, out) = exec(
-            sess,
-            "$env bash /tmp/antibs-qwdtt-deploy.sh",
-            30 * 60_000L,
-            req.sudoPassword,
-        )
-        requireSuccess(DeployKind.Qwdtt, code, out)
-        onStep(100, "Установка завершена")
-        return DeployResult(true, trimOutput(out), extractLink(out), "qWDTT установлен")
-    }
-
-    private fun deployWdttPlus(sess: Session, req: DeployRequest): DeployResult {
-        val apk = download(DeployCatalog.wdttPlusApk, "wdtt-plus.apk")
-        val script = DeployDownload.zipEntry(apk, "assets/deploy.sh")
-        val binary = DeployDownload.zipEntry(apk, "assets/server")
-        if (DeployDownload.unsafeLegacyWgServer(binary)) error("Бинарник WDTT Plus похож на устаревший (wg0 /etc/wireguard без wdtt0)")
-        onStep(40, "Загрузка файлов на VPS")
-        ssh.sftpPut(sess, script, "/tmp/antibs-wdttplus-deploy.sh", "0700")
-        ssh.sftpPut(sess, binary, "/tmp/antibs-wdttplus-server", "0700")
-        val env = "env WDTT_PEER_PORT=${req.ports.peer} WDTT_WG_PORT=${req.ports.wg} WDTT_LOCAL_PORT=${req.ports.local} WDTT_DNS=${SshClient.shellQuote(req.dns)}"
-        onStep(60, "Запуск официального install-скрипта")
-        val (code, out) = exec(sess, "$env bash /tmp/antibs-wdttplus-deploy.sh /tmp/antibs-wdttplus-server", 30 * 60_000L, req.sudoPassword)
-        requireSuccess(DeployKind.WdttPlus, code, out)
-        onStep(100, "Установка завершена")
-        return DeployResult(true, trimOutput(out), extractLink(out), "WDTT Plus установлен. Клиент WDTT Plus в этом приложении пока не подключается — ссылку можно сохранить.")
     }
 
     private fun deployPanel(sess: Session, req: DeployRequest): DeployResult {

@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -433,7 +434,8 @@ internal fun QwdttHashesCard(vm: AppViewModel, st: AppState) {
 internal fun QwdttDeployCards(vm: AppViewModel, st: AppState) {
     val ctx = LocalContext.current
     var dialog by remember { mutableStateOf<String?>(null) }
-    var deployKind by remember { mutableStateOf<DeployKind?>(null) }
+    var deployKindName by rememberSaveable { mutableStateOf<String?>(null) }
+    val deployKind = DeployKind.parse(deployKindName)
     fun modeLabel(v: String) = when (v) {
         "raw" -> "RAW"
         "direct" -> "Direct"
@@ -450,7 +452,7 @@ internal fun QwdttDeployCards(vm: AppViewModel, st: AppState) {
     }
     SettingsCard("Деплой на VPS") {
         DeployKind.entries.forEach { kind ->
-            NavRow(kind.title, subtitle = kind.subtitle) { deployKind = kind }
+            NavRow(kind.title, subtitle = kind.subtitle) { deployKindName = kind.name }
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             HintText("Официальные установщики скачиваются в момент деплоя и проверяются по SHA-256. Отмена обрывает SSH и не откатывает уже выполненные шаги. Пароли и ключи в журнал не пишутся.")
@@ -464,7 +466,7 @@ internal fun QwdttDeployCards(vm: AppViewModel, st: AppState) {
     if (kind != null) {
         DeployDialog(
             kind = kind,
-            onDismiss = { deployKind = null },
+            onDismiss = { deployKindName = null },
             onMessage = { vm.message(it) },
             onCopyLink = { link ->
                 val clip = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -492,13 +494,6 @@ private fun DeployDialog(
     var keyPem by remember { mutableStateOf("") }
     var sudo by remember { mutableStateOf("") }
     var showSudo by remember { mutableStateOf(false) }
-    var peer by remember { mutableStateOf(DeployCatalog.Ports().peer.toString()) }
-    var wg by remember { mutableStateOf(DeployCatalog.Ports().wg.toString()) }
-    var local by remember { mutableStateOf(DeployCatalog.Ports().local.toString()) }
-    var extra by remember { mutableStateOf(DeployCatalog.Ports().extra.toString()) }
-    var web by remember { mutableStateOf(DeployCatalog.Ports().web.toString()) }
-    var dns by remember { mutableStateOf("1.1.1.1,1.0.0.1") }
-    var adminId by remember { mutableStateOf("") }
     var panelMode by remember { mutableStateOf("combined") }
     var running by remember { mutableStateOf(false) }
     var percent by remember { mutableIntStateOf(0) }
@@ -523,16 +518,6 @@ private fun DeployDialog(
             kind = kind,
             auth = SshAuth(host.trim(), port.toIntOrNull() ?: 22, user.trim(), password.ifBlank { null }, keyPem.ifBlank { null }),
             sudoPassword = sudo.ifBlank { null },
-            ports = DeployCatalog.Ports(
-                peer = peer.toIntOrNull() ?: 56000,
-                wg = wg.toIntOrNull() ?: 56001,
-                local = local.toIntOrNull() ?: 56003,
-                extra = extra.toIntOrNull() ?: 56002,
-                ssh = port.toIntOrNull() ?: 22,
-                web = web.toIntOrNull() ?: 8080,
-            ),
-            dns = dns,
-            adminId = adminId,
             panelMode = panelMode,
             trustFingerprint = trust,
         )
@@ -611,21 +596,8 @@ private fun DeployDialog(
                         }
                     },
                 )
-                OutlinedTextField(peer, { peer = it }, label = { Text("Порт peer") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                if (kind != DeployKind.WdttPanel) {
-                    OutlinedTextField(wg, { wg = it }, label = { Text("Порт WG") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                }
-                if (kind == DeployKind.Qwdtt || kind == DeployKind.WdttPlus) {
-                    OutlinedTextField(local, { local = it }, label = { Text("Локальный порт") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                }
-                if (kind == DeployKind.Qwdtt) {
-                    OutlinedTextField(dns, { dns = it }, label = { Text("DNS") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(adminId, { adminId = it }, label = { Text("Admin ID (необязательно)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                }
-                if (kind == DeployKind.WdttPanel) {
-                    NavRow("Режим", when (panelMode) { "panel" -> "Только панель"; "node" -> "Только нода"; else -> "Панель и нода" }, dropdown = true) {
-                        panelMode = when (panelMode) { "combined" -> "panel"; "panel" -> "node"; else -> "combined" }
-                    }
+                NavRow("Режим", when (panelMode) { "panel" -> "Только панель"; "node" -> "Только нода"; else -> "Панель и нода" }, dropdown = true) {
+                    panelMode = when (panelMode) { "combined" -> "panel"; "panel" -> "node"; else -> "combined" }
                 }
                 if (running || percent > 0) {
                     Spacer(Modifier.height(8.dp))

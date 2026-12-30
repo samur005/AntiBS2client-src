@@ -255,6 +255,17 @@ private fun parentOf(p: Page): Page = when (p) {
     else -> Page.Settings
 }
 
+/** Resolves saved navigation; removed deploy items and the legacy deploy page lead to «Ядра и протоколы». */
+private fun resolveSavedPage(name: String): Page? {
+    val p = Page.entries.firstOrNull { it.name == name }
+    if (p == Page.DeployProtocols) return Page.SetCores
+    if (p != null) return p
+    return when (name) {
+        "Qwdtt", "WdttPlus", "DeployQwdtt", "DeployWdttPlus" -> Page.SetCores
+        else -> null
+    }
+}
+
 private fun Page.isSettingsArea(): Boolean = when (this) {
     Page.Main, Page.LanSend, Page.LanRecv, Page.NetTools, Page.SpeedTest -> false
     else -> true
@@ -303,7 +314,7 @@ fun AppRoot(vm: AppViewModel) {
         // Detail pages remember which page opened them.
         var backTo by rememberSaveable { mutableStateOf<String?>(null) }
         // «Деплой протоколов» was merged into Ядра и протоколы → qWDTT; old saved state / deep links land there.
-        val page = Page.valueOf(pageName).let { if (it == Page.DeployProtocols) Page.SetCores else it }
+        val page = resolveSavedPage(pageName) ?: Page.Main
         // 2.0.13: «+» sheet tile (TV «Принять с телефона», phone «Принять с устройства») → receive screen
         var lanSendSub by rememberSaveable { mutableStateOf<String?>(null) }
         var lanSendServerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -326,7 +337,7 @@ fun AppRoot(vm: AppViewModel) {
                 pageName = Page.Main.name
                 return
             }
-            val target = backTo?.let { Page.valueOf(it) }?.takeIf { it != page && (it in hubPages || parentOf(page) == it) } ?: parentOf(page)
+            val target = backTo?.let { resolveSavedPage(it) }?.takeIf { it != page && (it in hubPages || parentOf(page) == it) } ?: parentOf(page)
             backTo = null
             pageName = target.name
         }
@@ -363,7 +374,7 @@ fun AppRoot(vm: AppViewModel) {
                     }
                     CompositionLocalProvider(LocalSettingsFlash provides settingsFlash) {
                         if (twoPaneSettings && page.isSettingsArea()) {
-                            val activeDetail = if (page == Page.Settings) runCatching { Page.valueOf(wideSettingsDetail) }.getOrDefault(Page.Interface) else page
+                            val activeDetail = if (page == Page.Settings) resolveSavedPage(wideSettingsDetail) ?: Page.Interface else page
                             Row(Modifier.fillMaxSize()) {
                                 Box(Modifier.widthIn(min = 300.dp, max = 380.dp).weight(0.38f).fillMaxHeight()) {
                                     SettingsHome(

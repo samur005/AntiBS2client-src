@@ -5,7 +5,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipFile
 
 object DeployDownload {
     fun sha256(file: File): String {
@@ -63,19 +62,5 @@ object DeployDownload {
             tmp.delete()
         }
         return dest
-    }
-
-    fun zipEntry(zip: File, name: String, maxBytes: Long = 30_000_000L): ByteArray = ZipFile(zip).use { z ->
-        val item = z.getEntry(name) ?: error("В установщике нет файла $name")
-        require(item.size in 1..maxBytes) { "Некорректный размер $name" }
-        z.getInputStream(item).use { it.readBytes() }
-    }
-
-    /** Reject unofficial/legacy server binaries that still write wg0 or /etc/wireguard without wdtt0. */
-    fun unsafeLegacyWgServer(binary: ByteArray): Boolean {
-        val s = binary.toString(Charsets.ISO_8859_1)
-        val legacy = s.contains("/etc/wireguard") || Regex("(?:^|[^A-Za-z0-9_])wg0(?:[^A-Za-z0-9_]|$)").containsMatchIn(s)
-        val modern = s.contains("/etc/wdtt") || s.contains("wdtt0")
-        return legacy && !modern
     }
 }

@@ -200,8 +200,6 @@ internal object SettingsSearchCatalog {
         add("Генерация хешей", "$c → VK-хеши qWDTT", "SetCores", "VK-хеши qWDTT", "хеши звонок calls.start")
         add("qWDTT", "$c → Режимы по умолчанию", "SetCores", "Режимы по умолчанию", "wg raw direct режим ссылки")
         add("Деплой WDTT Panel", "$c → Деплой на VPS", "SetCores", "Деплой на VPS", "деплой панель wdtt vps протоколов")
-        add("Деплой qWDTT", "$c → Деплой на VPS", "SetCores", "Деплой на VPS", "деплой qwdtt нода vps протоколов")
-        add("Деплой WDTT Plus", "$c → Деплой на VPS", "SetCores", "Деплой на VPS", "деплой wdtt plus протоколов")
         add("DNS для qWDTT", "$c → ${net.antibs.client.engine.QwdttOptions.SECTION_TITLE}", "SetCores", "${net.antibs.client.engine.QwdttOptions.SECTION_TITLE}", "qwdtt dns")
         add("Обфускация", "$c → ${net.antibs.client.engine.QwdttOptions.SECTION_TITLE}", "SetCores", "${net.antibs.client.engine.QwdttOptions.SECTION_TITLE}", "obfs qwdtt")
         add("TURN по TCP", "$c → ${net.antibs.client.engine.QwdttOptions.SECTION_TITLE}", "SetCores", "${net.antibs.client.engine.QwdttOptions.SECTION_TITLE}", "turn tcp")

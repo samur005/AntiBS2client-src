@@ -4,26 +4,27 @@ import net.antibs.client.engine.QwdttEngine
 import net.antibs.client.engine.QwdttPing
 import net.antibs.client.data.QwdttProfile
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeployCatalogTest {
     @Test fun officialPinsArePresent() {
-        assertTrue(DeployCatalog.qwdttApk.url.contains("qwdtt-1.4.5-universal.apk"))
-        assertEquals(64, DeployCatalog.qwdttApk.sha256.length)
-        assertEquals(listOf(DeployKind.WdttPanel, DeployKind.Qwdtt, DeployKind.WdttPlus), DeployKind.entries.toList())
+        assertEquals(listOf(DeployKind.WdttPanel), DeployKind.entries.toList())
         assertTrue(DeployCatalog.panelInstaller.unpinnedFollowUp.isNotBlank())
-        assertEquals(DeployCatalog.qwdttApk, DeployCatalog.artifact(DeployKind.Qwdtt))
-        assertTrue("WDTT_DEPLOY_OK" in DeployCatalog.successMarkers(DeployKind.Qwdtt))
+        assertEquals(64, DeployCatalog.panelInstaller.sha256.length)
+        assertEquals(DeployCatalog.panelInstaller, DeployCatalog.artifact(DeployKind.WdttPanel))
     }
 
-    @Test fun sha256AndLegacyGuard() {
+    @Test fun removedDeployItemsInSavedStateAreIgnored() {
+        assertEquals(DeployKind.WdttPanel, DeployKind.parse("WdttPanel"))
+        assertEquals(null, DeployKind.parse("Qwdtt"))
+        assertEquals(null, DeployKind.parse("WdttPlus"))
+        assertEquals(null, DeployKind.parse(null))
+    }
+
+    @Test fun sha256() {
         val bytes = "hello".toByteArray()
         assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", DeployDownload.sha256(bytes))
-        assertFalse(DeployDownload.unsafeLegacyWgServer("normal wdtt0 /etc/wdtt binary".toByteArray()))
-        assertTrue(DeployDownload.unsafeLegacyWgServer("writes /etc/wireguard and wg0 only".toByteArray()))
-        assertFalse(DeployDownload.unsafeLegacyWgServer("mentions /etc/wireguard but also /etc/wdtt and wdtt0".toByteArray()))
     }
 
     @Test fun shellQuoteEscapesSingleQuotes() {
