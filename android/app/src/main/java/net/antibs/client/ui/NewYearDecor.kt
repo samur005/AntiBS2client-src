@@ -109,7 +109,11 @@ internal fun WinterBrandTitle(enabled: Boolean, style: TextStyle) {
 }
 
 @Composable
-internal fun NewYearPreview(modifier: Modifier = Modifier, fx: net.antibs.client.data.SeasonalFx = net.antibs.client.data.SeasonalFx()) {
+internal fun NewYearPreview(
+    modifier: Modifier = Modifier,
+    fx: net.antibs.client.data.SeasonalFx = net.antibs.client.data.SeasonalFx(),
+    holiday: net.antibs.client.data.Holiday? = net.antibs.client.data.Holiday("ny", "Новый год", "🎄"),
+) {
     Column(modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             WinterBrandIcon(true)
@@ -121,8 +125,8 @@ internal fun NewYearPreview(modifier: Modifier = Modifier, fx: net.antibs.client
             contentAlignment = Alignment.Center) {
             Text("⏻  Подключить", color = Color.White, fontSize = 13.sp)
         }
-        if (fx.showLabel) SeasonalHolidayStrip(
-            net.antibs.client.data.Holiday("ny", "Новый год", "🎄"),
+        if (fx.showLabel && holiday != null) SeasonalHolidayStrip(
+            holiday,
             fx = fx, modifier = Modifier.width(220.dp),
         )
     }

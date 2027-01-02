@@ -244,15 +244,18 @@ internal fun SeasonalPage(vm: AppViewModel, st: net.antibs.client.engine.AppStat
     var addOpen by remember { mutableStateOf(false) }
     SettingsScaffold("Сезонные украшения", onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            // preview
-            Box(Modifier.fillMaxWidth().padding(12.dp).height(if (NewYearSeason.active(date, a.seasonalDecor) && f.showLabel) 164.dp else 120.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF16222E))) {
+            // Live preview uses exactly the same artwork as the Home list header,
+            // including Christmas on 7–8 January during the snow season.
+            val h = HolidayStyle.stripHoliday(a.seasonalDecor, f.showLabel, a.customHolidays, date)
+            val winter = NewYearSeason.active(date, a.seasonalDecor)
+            Box(Modifier.fillMaxWidth().padding(12.dp).height(if (winter && h != null) 188.dp else 120.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF16222E))) {
                 val (previewSnow, previewLights) = seasonalNow(a, date)
-                if (NewYearSeason.active(date, a.seasonalDecor)) {
-                    NewYearPreview(Modifier.align(Alignment.Center), fx = f)
+                if (winter) {
+                    NewYearPreview(Modifier.align(Alignment.Center), fx = f, holiday = h)
+                } else if (h != null) {
+                    SeasonalHolidayStrip(h, f, Modifier.align(Alignment.Center).padding(horizontal = 8.dp))
                 }
                 SeasonalOverlay(f, previewSnow, previewLights, 6.dp)
-                val h = if (a.seasonalDecor == "off") null else if (a.seasonalDecor == "auto") HolidayCalendar.current(date, a.customHolidays) else HolidayCalendar.byId(a.seasonalDecor, a.customHolidays)
-                if (h != null && f.showLabel && !NewYearSeason.active(date, a.seasonalDecor)) SeasonalLabelText(h.emoji, h.name, f, Modifier.align(Alignment.Center))
             }
             SettingsCard("Праздник") {
                 ChoiceRow("Режим", listOf("auto" to "Авто", "off" to "Выкл"), if (a.seasonalDecor == "auto" || a.seasonalDecor == "off") a.seasonalDecor else "") { v -> vm.setAdv { it.copy(seasonalDecor = v) } }

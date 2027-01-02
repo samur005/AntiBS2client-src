@@ -48,9 +48,9 @@ jobs:
           done
           echo "Fetched $(find android/zerotier/src/main/java/com/zerotier/sdk -name '*.java' | wc -l) Java files"
 
-      - name: Test automatic reconnection
+      - name: Test seasonal artwork and automatic reconnection
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --tests 'net.antibs.client.engine.AutoReconnectPolicyTest' --tests 'net.antibs.client.data.AutoReconnectSettingsTest' --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests 'net.antibs.client.engine.AutoReconnectPolicyTest' --tests 'net.antibs.client.data.AutoReconnectSettingsTest' --tests 'net.antibs.client.data.HolidayArtworkTest' --tests 'net.antibs.client.data.HolidayStyleTest' --tests 'net.antibs.client.data.HolidayCalendar2024Test' --tests 'net.antibs.client.data.NewYearSeasonTest' --tests 'net.antibs.client.data.SeasonalIconTest' --no-daemon
 
       - name: Build release APK
         working-directory: android

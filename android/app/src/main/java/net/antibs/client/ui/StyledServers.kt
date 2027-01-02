@@ -86,7 +86,7 @@ fun ServersHeader(
     fun Section(t: String) = Text(t, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
 
-    Row(Modifier.fillMaxWidth().height(if (compact) (if (holiday != null) 40.dp else 36.dp) else 46.dp).padding(start = if (compact) 2.dp else 12.dp, end = if (compact) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().then(if (compact && holiday != null) Modifier.heightIn(min = 40.dp) else Modifier.height(if (compact) 36.dp else 46.dp)).padding(start = if (compact) 2.dp else 12.dp, end = if (compact) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (compact) {
             // 2.0.34: title / view / sort moved to Settings → Интерфейс; holiday strip sits here, or nothing.
             if (holiday != null) {
